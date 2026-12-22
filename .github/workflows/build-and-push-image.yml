@@ -1,0 +1,87 @@
+name: Build and push query API image
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        required: true
+        default: dev
+        options:
+          - dev
+          - test
+          - prod
+      image_tag:
+        description: Image tag to push to photonics-{env}-query-api
+        type: string
+        required: true
+        default: latest
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: build-and-push-image-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    name: Build and push (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ca-central-1
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Verify required secrets
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${AWS_DEPLOY_ROLE_ARN}" ]]; then
+            echo "Repository secret AWS_DEPLOY_ROLE_ARN is not set."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        env:
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          repository="photonics-${TARGET_ENVIRONMENT}-query-api"
+          image_uri="${ECR_REGISTRY}/${repository}:${IMAGE_TAG}"
+
+          docker build -t "${image_uri}" .
+          docker push "${image_uri}"
+
+          if [[ "${IMAGE_TAG}" != "latest" ]]; then
+            latest_uri="${ECR_REGISTRY}/${repository}:latest"
+            docker tag "${image_uri}" "${latest_uri}"
+            docker push "${latest_uri}"
+          fi
+
+          {
+            echo "## Query API image"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Environment | \`${TARGET_ENVIRONMENT}\` |"
+            echo "| Repository | \`${repository}\` |"
+            echo "| Tag | \`${IMAGE_TAG}\` |"
+            echo "| Region | \`ca-central-1\` |"
+          } >> "${GITHUB_STEP_SUMMARY}"

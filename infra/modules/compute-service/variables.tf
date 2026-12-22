@@ -22,8 +22,40 @@ variable "aws_region" {
 
 variable "enable_live_compute" {
   type        = bool
-  description = "When true, hourly compute (ALB, ECS Fargate, NAT Gateway) may be created. D-002"
+  description = "When true, hourly compute (ALB, ECS Fargate) may be created. D-002, D-011"
   default     = false
+}
+
+variable "container_image" {
+  type        = string
+  description = "Container image URI for the query API. Defaults to the environment ECR repository :latest tag."
+  default     = null
+}
+
+variable "curated_bucket_name" {
+  type        = string
+  description = "Curated Parquet bucket the query API lists and Athena scans."
+}
+
+variable "athena_results_bucket_name" {
+  type        = string
+  description = "Athena query-results bucket."
+}
+
+variable "glue_database_name" {
+  type        = string
+  description = "Glue Catalog database used by Athena."
+}
+
+variable "glue_table_name" {
+  type        = string
+  description = "Curated optical-tests Glue table name."
+  default     = "optical_tests"
+}
+
+variable "athena_workgroup" {
+  type        = string
+  description = "Athena workgroup name."
 }
 
 variable "tags" {

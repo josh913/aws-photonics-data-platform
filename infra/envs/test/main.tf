@@ -20,11 +20,16 @@ module "data_lake" {
 module "compute_service" {
   source = "../../modules/compute-service"
 
-  environment         = var.environment
-  project             = var.project
-  aws_region          = var.aws_region
-  enable_live_compute = var.enable_live_compute
-  tags                = local.mandatory_tags
+  environment                = var.environment
+  project                    = var.project
+  aws_region                 = var.aws_region
+  enable_live_compute        = var.enable_live_compute
+  curated_bucket_name        = module.data_lake.curated_bucket_name
+  athena_results_bucket_name = module.data_lake.athena_results_bucket_name
+  glue_database_name         = module.data_lake.glue_database_name
+  glue_table_name            = module.data_lake.glue_table_name
+  athena_workgroup           = module.data_lake.athena_workgroup
+  tags                       = local.mandatory_tags
 }
 
 module "query_api" {

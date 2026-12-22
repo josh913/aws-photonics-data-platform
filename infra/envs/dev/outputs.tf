@@ -40,14 +40,35 @@ output "data_lake" {
 }
 
 output "compute_service" {
-  description = "Compute-service module outputs."
+  description = "Compute-service module outputs. Live-compute values are null when the flag is false. D-011"
   value = {
-    cluster_name        = module.compute_service.cluster_name
-    service_name        = module.compute_service.service_name
-    alb_name            = module.compute_service.alb_name
+    alb_dns_name        = module.compute_service.alb_dns_name
+    ecs_cluster_name    = module.compute_service.ecs_cluster_name
+    ecs_service_name    = module.compute_service.ecs_service_name
+    ecr_repository_url  = module.compute_service.ecr_repository_url
     enable_live_compute = module.compute_service.enable_live_compute
     tags                = module.compute_service.tags
   }
+}
+
+output "alb_dns_name" {
+  description = "Public ALB DNS name for the query API, or null when live compute is off."
+  value       = module.compute_service.alb_dns_name
+}
+
+output "ecs_cluster_name" {
+  description = "ECS cluster name, or null when live compute is off."
+  value       = module.compute_service.ecs_cluster_name
+}
+
+output "ecs_service_name" {
+  description = "ECS service name, or null when live compute is off."
+  value       = module.compute_service.ecs_service_name
+}
+
+output "ecr_repository_url" {
+  description = "ECR repository URL for the query API image, or null when live compute is off."
+  value       = module.compute_service.ecr_repository_url
 }
 
 output "api_base_url" {
