@@ -110,7 +110,7 @@ def test_health_returns_version_and_athena_targets() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["version"] == "0.4.1"
+    assert body["version"] == "0.4.2"
     assert body["environment"] == "dev"
     assert body["athena_database"] == "photonics_dev_catalog"
     assert body["athena_workgroup"] == "photonics-dev-athena"
@@ -303,7 +303,7 @@ def test_mangum_handler_health_smoke() -> None:
     }
     response = handler(event, None)
     assert response["statusCode"] == 200
-    assert "0.4.1" in response["body"]
+    assert "0.4.2" in response["body"]
 
 
 def test_athena_client_lists_lots_from_s3_prefixes() -> None:
