@@ -1,0 +1,5 @@
+environment         = "prod"
+project             = "photonics"
+aws_region          = "ca-central-1"
+enable_live_compute = true
+# assume_role_arn   = "arn:aws:iam::ACCOUNT_ID:role/photonics-prod-terraform"
