@@ -23,7 +23,14 @@ is quarantined so Curated never receives a silently truncated lot.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
+
+try:
+    from datetime import UTC
+except ImportError:  # Glue Python Shell 3.9 (D-009)
+    from datetime import timezone
+
+    UTC = timezone.utc  # noqa: UP017
 from typing import Any
 
 # Required core columns, in the order validation walks them. The first failure
@@ -158,7 +165,7 @@ def _as_int(value: Any) -> int | None:
 def _as_float(value: Any) -> float | None:
     if isinstance(value, bool):
         return None
-    if isinstance(value, int | float):
+    if isinstance(value, (int, float)):
         return float(value)
     if isinstance(value, str):
         try:

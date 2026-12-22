@@ -84,15 +84,17 @@ resource "aws_glue_catalog_table" "optical_tests" {
   }
 }
 
-data "archive_file" "etl_package" {
-  type        = "zip"
-  source_dir  = "${path.module}/../../../src"
-  output_path = "${path.module}/.build/photonics_platform.zip"
-  excludes    = ["**/__pycache__", "**/*.pyc"]
+# D-009: Glue Python Shell --extra-py-files installs .whl/.egg, not .zip.
+# data.external rebuilds the wheel during plan/apply with stdlib python3.
+data "external" "glue_wheel" {
+  program = [
+    "python3",
+    "${path.module}/../../../scripts/build_glue_wheel.py",
+  ]
 }
 
 resource "aws_s3_object" "glue_script" {
-  bucket       = aws_s3_bucket.raw.id
+  bucket       = aws_s3_bucket.artifacts.id
   key          = local.glue_script_key
   source       = "${path.module}/../../../src/photonics_platform/etl/glue_job.py"
   etag         = filemd5("${path.module}/../../../src/photonics_platform/etl/glue_job.py")
@@ -101,10 +103,10 @@ resource "aws_s3_object" "glue_script" {
 }
 
 resource "aws_s3_object" "glue_package" {
-  bucket       = aws_s3_bucket.raw.id
+  bucket       = aws_s3_bucket.artifacts.id
   key          = local.glue_package_key
-  source       = data.archive_file.etl_package.output_path
-  etag         = data.archive_file.etl_package.output_md5
+  source       = data.external.glue_wheel.result.path
+  etag         = data.external.glue_wheel.result.md5
   content_type = "application/zip"
   tags         = local.tags
 }
@@ -119,13 +121,12 @@ resource "aws_glue_job" "optical_etl" {
   command {
     name            = "pythonshell"
     python_version  = "3.9"
-    script_location = "s3://${aws_s3_bucket.raw.bucket}/${aws_s3_object.glue_script.key}"
+    script_location = "s3://${aws_s3_bucket.artifacts.bucket}/${aws_s3_object.glue_script.key}"
   }
 
   default_arguments = {
     "--job-language"                     = "python"
-    "--extra-py-files"                   = "s3://${aws_s3_bucket.raw.bucket}/${aws_s3_object.glue_package.key}"
-    "--additional-python-modules"        = "pyarrow==15.0.2"
+    "--extra-py-files"                   = "s3://${aws_s3_bucket.artifacts.bucket}/${aws_s3_object.glue_package.key}"
     "--RAW_URI"                          = "s3://${aws_s3_bucket.raw.bucket}"
     "--CURATED_URI"                      = "s3://${aws_s3_bucket.curated.bucket}"
     "--QUARANTINE_URI"                   = "s3://${aws_s3_bucket.raw.bucket}"

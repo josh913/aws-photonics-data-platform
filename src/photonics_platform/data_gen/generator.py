@@ -11,7 +11,14 @@ import json
 import random
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date, datetime
+
+try:
+    from datetime import UTC
+except ImportError:  # Glue Python Shell 3.9 (D-009)
+    from datetime import timezone
+
+    UTC = timezone.utc  # noqa: UP017
 from pathlib import Path
 from typing import Any
 

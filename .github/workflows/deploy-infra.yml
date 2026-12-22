@@ -93,6 +93,10 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ca-central-1
 
+      - name: Build Glue Python Shell wheel
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/build_glue_wheel.py
+
       - name: Initialize Terraform
         env:
           TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}

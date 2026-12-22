@@ -6,7 +6,14 @@ replays land on the same prefixes and stay idempotent.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
+
+try:
+    from datetime import UTC
+except ImportError:  # Glue Python Shell 3.9 (D-009)
+    from datetime import timezone
+
+    UTC = timezone.utc  # noqa: UP017
 
 RAW_PREFIX = "raw/optical_tests"
 CURATED_PREFIX = "curated/optical_tests"

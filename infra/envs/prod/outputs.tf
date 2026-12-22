@@ -28,6 +28,7 @@ output "data_lake" {
   value = {
     raw_bucket_name            = module.data_lake.raw_bucket_name
     curated_bucket_name        = module.data_lake.curated_bucket_name
+    artifacts_bucket_name      = module.data_lake.artifacts_bucket_name
     athena_results_bucket_name = module.data_lake.athena_results_bucket_name
     glue_database_name         = module.data_lake.glue_database_name
     glue_table_name            = module.data_lake.glue_table_name

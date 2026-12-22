@@ -9,7 +9,14 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import UTC, datetime
+from datetime import datetime
+
+try:
+    from datetime import UTC
+except ImportError:  # Glue Python Shell 3.9 (D-009)
+    from datetime import timezone
+
+    UTC = timezone.utc  # noqa: UP017
 from typing import Any
 
 from photonics_platform.data_gen.generator import write_optical_tests

@@ -14,7 +14,7 @@ from photonics_platform.config import (
 
 
 def test_package_version() -> None:
-    assert __version__ == "0.2.1"
+    assert __version__ == "0.2.2"
 
 
 def test_default_region_and_project() -> None:

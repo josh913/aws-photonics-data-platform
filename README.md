@@ -2,7 +2,7 @@
 
 Practice platform for photonic wafer and die optical-test data: ingest, catalog, query, serve, and train models on AWS with a Python + Terraform + SQL stack.
 
-This repository is at **v0.2.1**. It adds a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
+This repository is at **v0.2.2**. It packages the Glue Python Shell ETL library as a wheel, stores Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and adds the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
 
 ## Architecture summary
 
@@ -120,7 +120,7 @@ Manual environment deploys use [`.github/workflows/deploy-infra.yml`](.github/wo
 4. Choose `environment` (`dev`, `test`, or `prod`) and `action` (`plan`, `apply`, or `destroy`). The default action is `plan`.
 5. Leave `enable_live_compute` and `enable_scheduled_etl` on `default` to use that environment's `terraform.tfvars.example` values, or override either flag with `false` or `true`.
 
-The job assumes the deploy role in `ca-central-1`, initializes S3 state at `state/{env}/terraform.tfstate` with `use_lockfile=true`, then runs the selected Terraform action. Pull-request CI stays credential-free.
+The job assumes the deploy role in `ca-central-1`, builds the Glue Python Shell wheel with `scripts/build_glue_wheel.py` (`D-009`), initializes S3 state at `state/{env}/terraform.tfstate` with `use_lockfile=true`, then runs the selected Terraform action. Pull-request CI stays credential-free.
 
 ## Roadmap
 
@@ -129,6 +129,7 @@ The job assumes the deploy role in `ca-central-1`, initializes S3 state at `stat
 | v0.1.0  | Repo foundation, multi-env Terraform skeleton, CI, architecture docs |
 | v0.2.0  | Serverless data platform (S3 + Glue + Athena), synthetic wafer data, ETL and quarantine |
 | v0.2.1  | Manual GitHub Actions Web UI Terraform deploys with AWS OIDC |
+| v0.2.2  | Glue wheel packaging, dedicated artifacts bucket, Athena partition filter |
 | v0.3.0  | FastAPI query and access REST API |
 | v0.4.0  | Auto-scaling and self-healing ECS compute, gated by `enable_live_compute` |
 | v0.5.0  | SageMaker Pipelines, CV inference API, interview walkthrough |
