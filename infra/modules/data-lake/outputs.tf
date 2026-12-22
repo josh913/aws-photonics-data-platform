@@ -9,13 +9,18 @@ output "tags" {
 }
 
 output "raw_bucket_name" {
-  description = "Raw-zone bucket name. Also stores quarantine/ and Glue scripts."
+  description = "Raw-zone bucket name. Also stores quarantine/."
   value       = aws_s3_bucket.raw.bucket
 }
 
 output "curated_bucket_name" {
   description = "Curated Parquet bucket name."
   value       = aws_s3_bucket.curated.bucket
+}
+
+output "artifacts_bucket_name" {
+  description = "Glue script and wheel artifacts bucket name. D-009"
+  value       = aws_s3_bucket.artifacts.bucket
 }
 
 output "athena_results_bucket_name" {

@@ -6,6 +6,7 @@ entry point used by unit tests, so the same rules run with or without AWS.
 D-005: curated writes are partitioned by ``test_date`` and ``wafer_lot`` and
 deduplicated on ``(wafer_lot, wafer_id, die_x, die_y, measured_at)``.
 D-006: row-level quarantine plus the >20% batch fail-fast threshold.
+D-009: Parquet IO uses pyarrow APIs available in Glue Python Shell 7.0.0.
 """
 
 from __future__ import annotations

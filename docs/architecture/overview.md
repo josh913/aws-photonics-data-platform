@@ -1,6 +1,6 @@
 # Architecture overview
 
-This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`).
+This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`).
 
 Default region: `ca-central-1` (`D-003`).  
 Stack: Python, Terraform, and SQL (`D-004`).
@@ -16,6 +16,7 @@ flowchart TB
 
   subgraph layer2["2. Serverless Data Platform"]
     raw["S3 raw zone<br/>photonics-env-raw"]
+    artifacts["S3 artifacts<br/>photonics-env-artifacts"]
     quarantine["S3 quarantine prefix<br/>quarantine/optical_tests"]
     glue["Glue Catalog and ETL"]
     curated["S3 curated Parquet<br/>photonics-env-curated"]
@@ -36,6 +37,7 @@ flowchart TB
 
   synth --> raw
   feeds --> raw
+  artifacts --> glue
   raw --> glue
   glue --> curated
   glue --> quarantine
@@ -52,7 +54,7 @@ flowchart TB
 ### Layer notes
 
 1. **Data Source.** Optical test records include wafer lot, die X/Y, insertion loss (dB), return loss (dB), wavelength (nm), pass/fail, defect class, and a UTC `measured_at` timestamp. The v0.2.0 generator writes raw JSONL under `raw/optical_tests/ingest_date=.../wafer_lot=.../` (`D-005`).
-2. **Serverless Data Platform.** Raw, curated, and Athena-results buckets; Glue Catalog with partition projection; a Python Shell ETL job; and an Athena workgroup with a bytes-scanned cutoff. Row-level quarantine and the >20% batch fail-fast rule live in the ETL library (`D-006`). Scheduled ETL is off in `dev`/`test` (`D-007`). These services are the ~$0 live path.
+2. **Serverless Data Platform.** Raw, curated, artifacts, and Athena-results buckets; Glue Catalog with partition projection; a Python Shell ETL job that installs `photonics_platform` from a wheel on the artifacts bucket; and an Athena workgroup with a bytes-scanned cutoff. Named queries filter `wafer_lot` because that partition uses injected projection (`D-005`, `D-009`). Row-level quarantine and the >20% batch fail-fast rule live in the ETL library (`D-006`). Scheduled ETL is off in `dev`/`test` (`D-007`). These services are the ~$0 live path.
 3. **Query & Inference API.** FastAPI serves wafer, yield, defect, Athena query, and later CV routes. Lambda + HTTP API Gateway is the default live path. ALB + ECS Fargate reuse the same container when `enable_live_compute` is true.
 4. **ML & Computer Vision Pipeline.** SageMaker Pipelines cover tabular yield anomaly detection and CV defect classification, with evaluation, conditional registry, retrain triggers, and dual SageMaker / local inference modes.
 
@@ -100,7 +102,7 @@ Operators plan, apply, or destroy an environment from the GitHub Actions Web UI 
 
 ## Lake layout and quarantine
 
-Raw, curated, and quarantine objects follow `D-005`. The ETL validates each row against the schema contract. Bad rows go to quarantine with an `error_reason`. If more than 20% of a batch fails, the whole batch is quarantined and Curated is left unchanged (`D-006`). Read `src/photonics_platform/etl/schema.py` and `src/photonics_platform/etl/quarantine.py` for the implementation.
+Raw, curated, and quarantine objects follow `D-005`. Glue job scripts and the ETL wheel live in `photonics-{env}-artifacts` so trusted code stays off the untrusted raw zone (`D-009`). The ETL validates each row against the schema contract. Bad rows go to quarantine with an `error_reason`. If more than 20% of a batch fails, the whole batch is quarantined and Curated is left unchanged (`D-006`). Read `src/photonics_platform/etl/schema.py` and `src/photonics_platform/etl/quarantine.py` for the implementation.
 
 ## Multi-account upgrade path
 

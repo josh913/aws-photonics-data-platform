@@ -22,7 +22,7 @@ resource "aws_iam_role" "glue_etl" {
 
 data "aws_iam_policy_document" "glue_etl" {
   statement {
-    sid    = "ReadRawAndScripts"
+    sid    = "ReadRaw"
     effect = "Allow"
     actions = [
       "s3:GetObject",
@@ -31,7 +31,20 @@ data "aws_iam_policy_document" "glue_etl" {
     resources = [
       aws_s3_bucket.raw.arn,
       "${aws_s3_bucket.raw.arn}/raw/*",
-      "${aws_s3_bucket.raw.arn}/scripts/*",
+    ]
+  }
+
+  # D-009: Glue reads the job script and wheel from the artifacts bucket.
+  statement {
+    sid    = "ReadArtifacts"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:ListBucket",
+    ]
+    resources = [
+      aws_s3_bucket.artifacts.arn,
+      "${aws_s3_bucket.artifacts.arn}/*",
     ]
   }
 

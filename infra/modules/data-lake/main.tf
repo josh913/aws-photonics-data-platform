@@ -12,6 +12,7 @@ locals {
 
   raw_bucket_name            = "${local.name_prefix}-raw"
   curated_bucket_name        = "${local.name_prefix}-curated"
+  artifacts_bucket_name      = "${local.name_prefix}-artifacts"
   athena_results_bucket_name = "${local.name_prefix}-athena-results"
   glue_database_name         = replace("${local.name_prefix}-catalog", "-", "_")
   glue_table_name            = "optical_tests"
@@ -24,7 +25,7 @@ locals {
   live_compute_enabled = var.enable_live_compute
 
   glue_script_key  = "scripts/glue_job.py"
-  glue_package_key = "scripts/photonics_platform.zip"
+  glue_package_key = "scripts/photonics_platform-0.2.2-py3-none-any.whl"
 }
 
 data "aws_caller_identity" "current" {}

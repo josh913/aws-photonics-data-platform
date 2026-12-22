@@ -89,3 +89,14 @@ Key platform decisions are recorded here with stable `D-` IDs. Code comments sho
 **Decision:** Add `.github/workflows/deploy-infra.yml`, triggered only by `workflow_dispatch`. Authenticate with GitHub OIDC through `aws-actions/configure-aws-credentials` and the repository secret `AWS_DEPLOY_ROLE_ARN` in `ca-central-1`. Initialize remote state from the repository secret `TF_STATE_BUCKET` with key `state/{env}/terraform.tfstate`, `encrypt=true`, and native S3 locking (`use_lockfile=true`). Default the workflow action to `plan`. Keep `enable_live_compute` and `enable_scheduled_etl` on the environment `terraform.tfvars.example` defaults unless the operator overrides them. Run deploy jobs on Terraform 1.11 or later so `use_lockfile` is generally available.
 
 **Consequences:** Pull-request CI remains free of AWS credentials. Manual deploys use short-lived OIDC credentials. State keys stay isolated per `D-001`, and locking uses the S3 lockfile instead of DynamoDB. Operators own `apply` and `destroy`; coding agents do not run those commands.
+
+## D-009 — Glue Python Shell wheel packaging, built-in pyarrow, and a dedicated artifacts bucket
+
+**Status:** Accepted  
+**Date:** 2026-12-22
+
+**Context:** A live `ca-central-1` Glue Python Shell smoke test (`pythonshell`, Python 3.9) failed with `ModuleNotFoundError: No module named 'photonics_platform'`. Glue `--extra-py-files` installs `.whl` or `.egg` packages and does not add a downloaded `.zip` to `sys.path`. Installing `pyarrow==15.0.2` through `--additional-python-modules` also lengthened cold start and conflicted with the runtime's `awswrangler`. Storing Glue scripts in the raw bucket mixed trusted job artifacts with untrusted ingest data and tied artifact lifetime to raw-object expiration.
+
+**Decision:** Package the ETL library as a reproducible, zero-dependency PEP 427 wheel (`photonics_platform-0.2.2-py3-none-any.whl`) built by `scripts/build_glue_wheel.py`. Point Glue `--extra-py-files` at that wheel. Rely on Glue Python Shell's built-in `pyarrow` (7.0.0 on Python 3.9) and keep Parquet IO on APIs available in `pyarrow >= 7.0.0`. Store the Glue script and wheel in `photonics-{env}-artifacts` with versioning, SSE-S3, public-access blocks, and a TLS-only bucket policy. Grant the Glue ETL role read-only access to that bucket. Keep raw, curated, and quarantine permissions scoped as before.
+
+**Consequences:** Glue can import `photonics_platform` without a zip-path workaround or a pyarrow pip install. Artifact IAM and lifecycle stay separate from untrusted raw data. Terraform plan and apply rebuild the wheel through `data "external"` and the deploy workflow. The `.build/` output directory stays gitignored.

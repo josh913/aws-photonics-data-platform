@@ -1,5 +1,6 @@
 # D-005: raw, curated, and Athena-results buckets. Quarantine lives under the
 # raw bucket prefix quarantine/optical_tests/.
+# D-009: dedicated artifacts bucket for Glue scripts and the ETL wheel.
 
 resource "aws_s3_bucket" "raw" {
   bucket = local.raw_bucket_name
@@ -8,6 +9,11 @@ resource "aws_s3_bucket" "raw" {
 
 resource "aws_s3_bucket" "curated" {
   bucket = local.curated_bucket_name
+  tags   = local.tags
+}
+
+resource "aws_s3_bucket" "artifacts" {
+  bucket = local.artifacts_bucket_name
   tags   = local.tags
 }
 
@@ -25,6 +31,13 @@ resource "aws_s3_bucket_versioning" "raw" {
 
 resource "aws_s3_bucket_versioning" "curated" {
   bucket = aws_s3_bucket.curated.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
   versioning_configuration {
     status = "Enabled"
   }
@@ -55,6 +68,15 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "curated" {
   }
 }
 
+resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "athena_results" {
   bucket = aws_s3_bucket.athena_results.id
   rule {
@@ -74,6 +96,14 @@ resource "aws_s3_bucket_public_access_block" "raw" {
 
 resource "aws_s3_bucket_public_access_block" "curated" {
   bucket                  = aws_s3_bucket.curated.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_public_access_block" "artifacts" {
+  bucket                  = aws_s3_bucket.artifacts.id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -155,6 +185,11 @@ resource "aws_s3_bucket_policy" "curated_tls" {
   policy = data.aws_iam_policy_document.curated_tls.json
 }
 
+resource "aws_s3_bucket_policy" "artifacts_tls" {
+  bucket = aws_s3_bucket.artifacts.id
+  policy = data.aws_iam_policy_document.artifacts_tls.json
+}
+
 resource "aws_s3_bucket_policy" "athena_results_tls" {
   bucket = aws_s3_bucket.athena_results.id
   policy = data.aws_iam_policy_document.athena_results_tls.json
@@ -189,6 +224,27 @@ data "aws_iam_policy_document" "curated_tls" {
     resources = [
       aws_s3_bucket.curated.arn,
       "${aws_s3_bucket.curated.arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "artifacts_tls" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.artifacts.arn,
+      "${aws_s3_bucket.artifacts.arn}/*",
     ]
     principals {
       type        = "*"

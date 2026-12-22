@@ -124,7 +124,36 @@ def read_parquet_rows(uri: str) -> list[dict[str, Any]]:
 
 
 def write_parquet_rows(uri: str, rows: list[dict[str, Any]]) -> None:
-    table = pa.Table.from_pylist(rows) if rows else pa.table({})
+    table = _rows_to_table(rows)
     sink = BytesIO()
     pq.write_table(table, sink)
     write_bytes(uri, sink.getvalue(), content_type="application/vnd.apache.parquet")
+
+
+def _rows_to_table(rows: list[dict[str, Any]]) -> pa.Table:
+    """Build a Parquet table with APIs available in Glue pyarrow 7.0.0 (D-009)."""
+    if not rows:
+        return pa.Table.from_pydict({}, schema=pa.schema([]))
+
+    columns: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in columns:
+                columns.append(key)
+
+    data = {column: [row.get(column) for row in rows] for column in columns}
+    schema = pa.schema([pa.field(column, _arrow_type(data[column])) for column in columns])
+    return pa.Table.from_pydict(data, schema=schema)
+
+
+def _arrow_type(values: list[Any]) -> pa.DataType:
+    non_null = [value for value in values if value is not None]
+    if not non_null:
+        return pa.string()
+    if all(isinstance(value, bool) for value in non_null):
+        return pa.bool_()
+    if all(isinstance(value, int) and not isinstance(value, bool) for value in non_null):
+        return pa.int64()
+    if all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in non_null):
+        return pa.float64()
+    return pa.string()
