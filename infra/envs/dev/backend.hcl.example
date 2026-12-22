@@ -1,8 +1,9 @@
 # Copy to backend.hcl and replace the bucket placeholder.
 # Do not commit backend.hcl or AWS account IDs.
 # D-001: isolate remote state with a per-environment key.
-bucket         = "REPLACE_WITH_TFSTATE_BUCKET"
-key            = "state/dev/terraform.tfstate"
-region         = "ca-central-1"
-encrypt        = true
-dynamodb_table = "photonics-terraform-locks"
+# D-008: native S3 state locking; no DynamoDB table required.
+bucket       = "REPLACE_WITH_TFSTATE_BUCKET"
+key          = "state/dev/terraform.tfstate"
+region       = "ca-central-1"
+encrypt      = true
+use_lockfile = true

@@ -1,6 +1,6 @@
 # Architecture overview
 
-This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena.
+This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`).
 
 Default region: `ca-central-1` (`D-003`).  
 Stack: Python, Terraform, and SQL (`D-004`).
@@ -71,6 +71,7 @@ Each environment root:
 - Defaults the AWS provider region to `ca-central-1`.
 - Passes `environment`, region, tags, `enable_live_compute`, and `enable_scheduled_etl` into the data-lake module.
 - Uses remote state key `state/{env}/terraform.tfstate` (see `backend.hcl.example`).
+- Locks remote state with native S3 lockfiles (`use_lockfile = true`, `D-008`).
 - Names resources `photonics-{env}-*` and applies tags `Environment`, `Project`, and `ManagedBy` (`D-001`).
 
 ### Cost guardrail
@@ -92,6 +93,10 @@ Each environment root:
 | `dev` | `false` |
 | `test` | `false` |
 | `prod` | `true` |
+
+### Manual GitHub Actions deploys
+
+Operators plan, apply, or destroy an environment from the GitHub Actions Web UI (`D-008`). The workflow authenticates with OIDC, reads the state bucket from a repository secret, and never stores long-lived AWS keys in GitHub. Pull-request CI continues to run `terraform init -backend=false` with zero AWS credentials.
 
 ## Lake layout and quarantine
 
