@@ -1,6 +1,6 @@
 # Architecture overview
 
-This document describes the target AWS Photonics Data & ML Platform and the v0.1.0 infrastructure skeleton. v0.1.0 defines layout, naming, tags, environment defaults, and CI. It does not create AWS resources.
+This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena.
 
 Default region: `ca-central-1` (`D-003`).  
 Stack: Python, Terraform, and SQL (`D-004`).
@@ -16,6 +16,7 @@ flowchart TB
 
   subgraph layer2["2. Serverless Data Platform"]
     raw["S3 raw zone<br/>photonics-env-raw"]
+    quarantine["S3 quarantine prefix<br/>quarantine/optical_tests"]
     glue["Glue Catalog and ETL"]
     curated["S3 curated Parquet<br/>photonics-env-curated"]
     athena["Athena workgroup and named queries"]
@@ -37,6 +38,7 @@ flowchart TB
   feeds --> raw
   raw --> glue
   glue --> curated
+  glue --> quarantine
   curated --> athena
   athena --> fastapi
   fastapi --> lambda
@@ -49,8 +51,8 @@ flowchart TB
 
 ### Layer notes
 
-1. **Data Source.** Optical test records include wafer lot, die X/Y, insertion loss (dB), return loss (dB), wavelength (nm), pass/fail, and defect class. v0.2.0 adds the synthetic generator and partitioned Parquet writes.
-2. **Serverless Data Platform.** Raw and curated S3 buckets, Glue Catalog tables and ETL, and an Athena workgroup with a bytes-scanned cutoff. These services are the ~$0 live path.
+1. **Data Source.** Optical test records include wafer lot, die X/Y, insertion loss (dB), return loss (dB), wavelength (nm), pass/fail, defect class, and a UTC `measured_at` timestamp. The v0.2.0 generator writes raw JSONL under `raw/optical_tests/ingest_date=.../wafer_lot=.../` (`D-005`).
+2. **Serverless Data Platform.** Raw, curated, and Athena-results buckets; Glue Catalog with partition projection; a Python Shell ETL job; and an Athena workgroup with a bytes-scanned cutoff. Row-level quarantine and the >20% batch fail-fast rule live in the ETL library (`D-006`). Scheduled ETL is off in `dev`/`test` (`D-007`). These services are the ~$0 live path.
 3. **Query & Inference API.** FastAPI serves wafer, yield, defect, Athena query, and later CV routes. Lambda + HTTP API Gateway is the default live path. ALB + ECS Fargate reuse the same container when `enable_live_compute` is true.
 4. **ML & Computer Vision Pipeline.** SageMaker Pipelines cover tabular yield anomaly detection and CV defect classification, with evaluation, conditional registry, retrain triggers, and dual SageMaker / local inference modes.
 
@@ -58,7 +60,7 @@ flowchart TB
 
 ```
 infra/
-  modules/data-lake/         # S3, Glue, Athena (v0.2.0)
+  modules/data-lake/         # S3, Glue, Athena, scheduled ETL toggle (v0.2.0)
   modules/compute-service/   # ALB, ECS Fargate, scaling (v0.4.0)
   modules/ml-pipeline/       # SageMaker pipeline and endpoints (v0.5.0)
   envs/dev|test|prod/        # Isolated roots calling all three modules
@@ -67,7 +69,7 @@ infra/
 Each environment root:
 
 - Defaults the AWS provider region to `ca-central-1`.
-- Passes `environment`, region, tags, and `enable_live_compute` into every module.
+- Passes `environment`, region, tags, `enable_live_compute`, and `enable_scheduled_etl` into the data-lake module.
 - Uses remote state key `state/{env}/terraform.tfstate` (see `backend.hcl.example`).
 - Names resources `photonics-{env}-*` and applies tags `Environment`, `Project`, and `ManagedBy` (`D-001`).
 
@@ -80,6 +82,20 @@ Each environment root:
 | `dev` | `false` |
 | `test` | `false` |
 | `prod` | `true` |
+
+### Scheduled ETL guardrail
+
+`enable_scheduled_etl` gates the Glue scheduled trigger (`D-007`):
+
+| Environment | Default |
+|-------------|---------|
+| `dev` | `false` |
+| `test` | `false` |
+| `prod` | `true` |
+
+## Lake layout and quarantine
+
+Raw, curated, and quarantine objects follow `D-005`. The ETL validates each row against the schema contract. Bad rows go to quarantine with an `error_reason`. If more than 20% of a batch fails, the whole batch is quarantined and Curated is left unchanged (`D-006`). Read `src/photonics_platform/etl/schema.py` and `src/photonics_platform/etl/quarantine.py` for the implementation.
 
 ## Multi-account upgrade path
 

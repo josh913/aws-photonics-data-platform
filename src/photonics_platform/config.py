@@ -15,6 +15,7 @@ __all__ = [
     "EnvironmentConfig",
     "get_environment_config",
     "live_compute_enabled",
+    "scheduled_etl_enabled",
 ]
 
 
@@ -22,6 +23,15 @@ def live_compute_enabled(environment: str) -> bool:
     """Return whether hourly compute is enabled by default for an environment.
 
     D-002: live compute stays off in dev and test, and is on in prod.
+    """
+    _validate_environment(environment)
+    return environment == "prod"
+
+
+def scheduled_etl_enabled(environment: str) -> bool:
+    """Return whether scheduled Glue ETL is enabled by default.
+
+    D-007: scheduled ETL stays off in dev and test, and is on in prod.
     """
     _validate_environment(environment)
     return environment == "prod"

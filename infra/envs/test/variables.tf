@@ -27,6 +27,12 @@ variable "enable_live_compute" {
   default     = false
 }
 
+variable "enable_scheduled_etl" {
+  type        = bool
+  description = "Scheduled Glue ETL trigger. Keep false in test for $0 idle cost. D-007"
+  default     = false
+}
+
 variable "assume_role_arn" {
   type        = string
   description = "Optional IAM role ARN for the AWS Organizations multi-account upgrade path (D-001). Leave unset for single-account use. Do not commit account IDs."

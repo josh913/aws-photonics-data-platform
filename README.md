@@ -2,7 +2,7 @@
 
 Practice platform for photonic wafer and die optical-test data: ingest, catalog, query, serve, and train models on AWS with a Python + Terraform + SQL stack.
 
-This repository is at **v0.1.0**. It contains the repo standards, architecture docs, multi-environment Terraform skeleton, Python package scaffold, and CI. No AWS resources are created by this revision.
+This repository is at **v0.2.0**. It adds the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
 
 ## Architecture summary
 
@@ -51,6 +51,28 @@ Live `dev` spend is intended to stay near $0 by using serverless services (S3, G
 
 Keep `enable_live_compute = false` in `dev` and `test` unless you are running a short, intentional live demo and will tear the hourly resources back down.
 
+Scheduled Glue ETL is gated separately by `enable_scheduled_etl` (`D-007`):
+
+| Environment | `enable_scheduled_etl` default |
+|-------------|-------------------------------|
+| `dev`       | `false`                       |
+| `test`      | `false`                       |
+| `prod`      | `true`                        |
+
+## Data generator and ETL
+
+```bash
+python -m photonics_platform.data_gen --output ./lake --lots 1 --ingest-date 2026-12-22
+python -m photonics_platform.etl --RAW_URI ./lake --CURATED_URI ./lake --QUARANTINE_URI ./lake
+```
+
+Raw JSONL lands under `raw/optical_tests/ingest_date=YYYY-MM-DD/wafer_lot=LOT-XXX/`. Curated Parquet lands under `curated/optical_tests/test_date=YYYY-MM-DD/wafer_lot=LOT-XXX/` (`D-005`). Invalid rows go to `quarantine/optical_tests/...` with an `error_reason`. If more than 20% of a batch fails validation, the entire batch is quarantined (`D-006`).
+
+Study the contract and routing rules in:
+
+- [`src/photonics_platform/etl/schema.py`](src/photonics_platform/etl/schema.py)
+- [`src/photonics_platform/etl/quarantine.py`](src/photonics_platform/etl/quarantine.py)
+
 ## Local checks
 
 ### Terraform
@@ -93,7 +115,7 @@ GitHub Actions runs on pull requests and pushes to `main` with zero AWS credenti
 | Version | Focus |
 |---------|--------|
 | v0.1.0  | Repo foundation, multi-env Terraform skeleton, CI, architecture docs |
-| v0.2.0  | Serverless data platform (S3 + Glue + Athena) and synthetic wafer data |
+| v0.2.0  | Serverless data platform (S3 + Glue + Athena), synthetic wafer data, ETL and quarantine |
 | v0.3.0  | FastAPI query and access REST API |
 | v0.4.0  | Auto-scaling and self-healing ECS compute, gated by `enable_live_compute` |
 | v0.5.0  | SageMaker Pipelines, CV inference API, interview walkthrough |

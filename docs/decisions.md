@@ -45,3 +45,36 @@ Key platform decisions are recorded here with stable `D-` IDs. Code comments sho
 **Decision:** Implement application and test code in Python 3.11+, infrastructure in Terraform, and analytical access in SQL (Athena over Glue/S3). Lint Python with Ruff and test with pytest.
 
 **Consequences:** Later PRs add FastAPI, Glue ETL, Athena SQL, and SageMaker Pipeline definitions on this stack rather than introducing a second application language or IaC tool.
+
+## D-005 — S3 Raw/Curated/Quarantine layout and idempotent curated writes
+
+**Status:** Accepted  
+**Date:** 2026-12-22
+
+**Context:** Optical-test ingest needs a stable lake layout so generator runs, Glue ETL, and Athena partition projection all address the same objects. Replaying a raw file must not duplicate curated dies.
+
+**Decision:** Write raw JSONL to `raw/optical_tests/ingest_date=YYYY-MM-DD/wafer_lot=LOT-XXX/run_<utc_ts>_<short_id>.jsonl`. Write curated Parquet to `curated/optical_tests/test_date=YYYY-MM-DD/wafer_lot=LOT-XXX/part-000.parquet`. Write rejected rows to `quarantine/optical_tests/ingest_date=YYYY-MM-DD/wafer_lot=LOT-XXX/`. Deduplicate curated rows on `(wafer_lot, wafer_id, die_x, die_y, measured_at)` and rewrite one Parquet object per partition so a replay converges.
+
+**Consequences:** Athena can use partition projection on `test_date` and `wafer_lot`. Operators can re-run ETL for an ingest date without inflating yield counts. Quarantine stays inspectable beside the raw zone.
+
+## D-006 — Row-level quarantine, >20% batch fail-fast, and additive schema evolution
+
+**Status:** Accepted  
+**Date:** 2026-12-22
+
+**Context:** A single corrupted sensor reading should not hold up an otherwise good wafer lot. A mostly corrupt file should not publish a silently truncated lot. Producers also need to add optional columns without breaking ingest.
+
+**Decision:** Validate every row against the required core contract. Invalid rows receive an explicit `error_reason` (for example `missing_required_column: insertion_loss_db`) and go to quarantine. If more than 20% of rows in a batch fail, quarantine the entire batch and write nothing from that batch to Curated. Preserve additive optional columns on valid rows.
+
+**Consequences:** Study `src/photonics_platform/etl/schema.py` and `src/photonics_platform/etl/quarantine.py` for the contract and routing rules. Curated yield stays available when a few dies are bad. File-level quarantine is reserved for batches that cross the 20% threshold.
+
+## D-007 — On-demand ETL in `dev`/`test` with `enable_scheduled_etl` in `prod`
+
+**Status:** Accepted  
+**Date:** 2026-12-22
+
+**Context:** A scheduled Glue job that runs while nobody is testing creates idle spend. Production still needs a hands-off daily transform.
+
+**Decision:** Gate the Glue scheduled trigger with `var.enable_scheduled_etl`. Default the flag to `false` in `dev` and `test`, and to `true` in `prod`. Operators start the job on demand in non-prod.
+
+**Consequences:** Accidental applies in `dev` or `test` do not create a running schedule. `prod` plans include the daily trigger. Coding agents must not change the `dev` or `test` default to `true`.
