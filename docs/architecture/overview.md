@@ -1,6 +1,6 @@
 # Architecture overview
 
-This document describes the AWS Photonics Data & ML Platform at **v0.5.0**. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`). v0.3.0 adds the FastAPI query and access REST API on Lambda + HTTP API Gateway, plus a Docker image for ECS (`D-010`). v0.4.0 runs that image on auto-scaling, self-healing ECS Fargate behind an ALB when `enable_live_compute` is true (`D-011`). v0.4.1 adds API Gateway throttling, a Lambda reserved-concurrency ceiling, and SSM-backed `X-API-Key` authentication on `/v1/*` (`D-012`). v0.4.2 defaults Lambda reserved concurrency to `null` in `dev` and `test` so newly opened accounts with a 10-execution regional quota can apply, while `prod` still sets `reserved_concurrent_executions = 5` (`D-012`). v0.5.0 adds SageMaker Pipelines, dual-mode CV inference, a drift monitor, and retrain triggers (`D-013`).
+This document describes the AWS Photonics Data & ML Platform at **v0.5.1**. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`). v0.3.0 adds the FastAPI query and access REST API on Lambda + HTTP API Gateway, plus a Docker image for ECS (`D-010`). v0.4.0 runs that image on auto-scaling, self-healing ECS Fargate behind an ALB when `enable_live_compute` is true (`D-011`). v0.4.1 adds API Gateway throttling, a Lambda reserved-concurrency ceiling, and SSM-backed `X-API-Key` authentication on `/v1/*` (`D-012`). v0.4.2 defaults Lambda reserved concurrency to `null` in `dev` and `test` so newly opened accounts with a 10-execution regional quota can apply, while `prod` still sets `reserved_concurrent_executions = 5` (`D-012`). v0.5.0 adds SageMaker Pipelines, dual-mode CV inference, a drift monitor, and retrain triggers (`D-013`). v0.5.1 counts EventBridge Lambda permissions on plan-time-known rule names so `terraform plan` can succeed before rule ARNs exist (`D-013`).
 
 Default region: `ca-central-1` (`D-003`).  
 Stack: Python, Terraform, and SQL (`D-004`).
@@ -84,7 +84,7 @@ flowchart TB
 ```
 infra/
   modules/data-lake/         # S3, Glue, Athena, scheduled ETL toggle (v0.2.0)
-  modules/query-api/         # Lambda, HTTP API Gateway, throttling, SSM API key (v0.4.2)
+  modules/query-api/         # Lambda, HTTP API Gateway, throttling, SSM API key, EventBridge invoke permissions (v0.5.1)
   modules/compute-service/   # VPC, ALB, ECR, ECS Fargate, scaling, alarms (v0.4.0)
   modules/ml-pipeline/       # SageMaker IAM, pipelines, registry, EventBridge, gated endpoints (v0.5.0)
   envs/dev|test|prod/        # Isolated roots calling all four modules

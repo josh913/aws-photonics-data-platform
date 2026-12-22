@@ -54,8 +54,10 @@ resource "aws_cloudwatch_event_target" "curated_arrival" {
   arn       = aws_lambda_function.query_api.arn
 }
 
+# D-013: count on the plan-time-known rule name. The rule ARN is unknown
+# until apply, so it cannot decide how many permission instances to create.
 resource "aws_lambda_permission" "scheduled_retrain" {
-  count         = var.scheduled_retrain_rule_arn != "" ? 1 : 0
+  count         = var.scheduled_retrain_rule_name != "" ? 1 : 0
   statement_id  = "AllowScheduledRetrainEvents"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.query_api.function_name
@@ -64,7 +66,7 @@ resource "aws_lambda_permission" "scheduled_retrain" {
 }
 
 resource "aws_lambda_permission" "curated_arrival" {
-  count         = var.curated_arrival_rule_arn != "" ? 1 : 0
+  count         = var.curated_arrival_rule_name != "" ? 1 : 0
   statement_id  = "AllowCuratedArrivalEvents"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.query_api.function_name

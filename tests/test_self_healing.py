@@ -82,7 +82,7 @@ def test_normalize_base_url_adds_http() -> None:
 def test_check_health_and_yield_accept_ok_payloads() -> None:
     def fetcher(url: str) -> dict[str, Any]:
         if url.endswith("/health"):
-            return {"status": "ok", "version": "0.5.0"}
+            return {"status": "ok", "version": "0.5.1"}
         return {"lot_id": "LOT-001", "yield_pct": 80.0}
 
     health = verify.check_health("http://alb.example.local/", fetcher=fetcher)
