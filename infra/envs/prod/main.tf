@@ -46,7 +46,9 @@ module "query_api" {
   glue_database_name         = module.data_lake.glue_database_name
   glue_table_name            = module.data_lake.glue_table_name
   athena_workgroup           = module.data_lake.athena_workgroup
-  tags                       = local.mandatory_tags
+  # D-012: prod accounts keep a per-function reserved concurrency cap.
+  lambda_reserved_concurrency = 5
+  tags                        = local.mandatory_tags
 }
 
 module "ml_pipeline" {

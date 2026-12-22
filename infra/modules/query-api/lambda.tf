@@ -27,7 +27,7 @@ resource "aws_lambda_function" "query_api" {
   source_code_hash  = filebase64sha256(local.lambda_package_path)
   tags              = local.tags
 
-  # D-012: reserved concurrency caps Lambda fan-out and denial-of-wallet spend.
+  # D-012: null omits reserved concurrency; prod passes 5.
   reserved_concurrent_executions = var.lambda_reserved_concurrency
 
   environment {

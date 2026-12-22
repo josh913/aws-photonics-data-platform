@@ -10,7 +10,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BUILD_SCRIPT = REPO_ROOT / "scripts" / "build_glue_wheel.py"
-DIST_INFO = "photonics_platform-0.4.1.dist-info"
+DIST_INFO = "photonics_platform-0.4.2.dist-info"
 
 
 def test_build_glue_wheel_creates_pep427_archive(tmp_path: Path) -> None:
@@ -25,7 +25,7 @@ def test_build_glue_wheel_creates_pep427_archive(tmp_path: Path) -> None:
     wheel_path = Path(result["path"])
 
     assert wheel_path.is_file()
-    assert wheel_path.name == "photonics_platform-0.4.1-py3-none-any.whl"
+    assert wheel_path.name == "photonics_platform-0.4.2-py3-none-any.whl"
     assert result["md5"]
     assert result["sha256"]
 
@@ -40,7 +40,7 @@ def test_build_glue_wheel_creates_pep427_archive(tmp_path: Path) -> None:
     assert f"{DIST_INFO}/WHEEL" in names
     assert f"{DIST_INFO}/RECORD" in names
     assert "Name: photonics-platform" in metadata
-    assert "Version: 0.4.1" in metadata
+    assert "Version: 0.4.2" in metadata
     assert "Tag: py3-none-any" in wheel
     assert "Root-Is-Purelib: true" in wheel
     assert f"{DIST_INFO}/RECORD,," in record

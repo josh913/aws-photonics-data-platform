@@ -71,8 +71,8 @@ variable "throttling_burst_limit" {
 
 variable "lambda_reserved_concurrency" {
   type        = number
-  description = "Reserved concurrent executions cap for the query API Lambda. Pass null to disable the cap. D-012"
-  default     = 5
+  description = "Reserved concurrent executions cap for the query API Lambda. Default null leaves the function unreserved so low-quota accounts can apply. D-012"
+  default     = null
   nullable    = true
 }
 
