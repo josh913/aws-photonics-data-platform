@@ -25,7 +25,7 @@ locals {
   live_compute_enabled = var.enable_live_compute
 
   glue_script_key  = "scripts/glue_job.py"
-  glue_package_key = "scripts/photonics_platform-0.2.2-py3-none-any.whl"
+  glue_package_key = "scripts/photonics_platform-0.3.0-py3-none-any.whl"
 }
 
 data "aws_caller_identity" "current" {}

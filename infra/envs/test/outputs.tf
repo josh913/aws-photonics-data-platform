@@ -50,6 +50,21 @@ output "compute_service" {
   }
 }
 
+output "api_base_url" {
+  description = "HTTP API Gateway base URL for the query service."
+  value       = module.query_api.api_base_url
+}
+
+output "query_api" {
+  description = "Query API module outputs."
+  value = {
+    api_base_url         = module.query_api.api_base_url
+    lambda_function_name = module.query_api.lambda_function_name
+    http_api_id          = module.query_api.http_api_id
+    tags                 = module.query_api.tags
+  }
+}
+
 output "ml_pipeline" {
   description = "ML pipeline module outputs."
   value = {

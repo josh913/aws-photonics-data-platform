@@ -2,7 +2,7 @@
 
 Practice platform for photonic wafer and die optical-test data: ingest, catalog, query, serve, and train models on AWS with a Python + Terraform + SQL stack.
 
-This repository is at **v0.2.2**. It packages the Glue Python Shell ETL library as a wheel, stores Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and adds the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
+This repository is at **v0.3.0**. It adds a FastAPI query and access REST API with allowlisted Athena named queries (`D-010`), packaged for Lambda + HTTP API Gateway (~$0 live in `dev`) and as a Docker image for v0.4.0 ECS. v0.2.2 packaged the Glue Python Shell ETL library as a wheel, stored Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and added the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
 
 ## Architecture summary
 
@@ -23,6 +23,7 @@ Terraform is split into reusable modules and isolated environment roots:
 infra/
   modules/
     data-lake/
+    query-api/
     compute-service/
     ml-pipeline/
   envs/
@@ -37,7 +38,7 @@ infra/
 - Remote state keys are isolated per environment: `state/{env}/terraform.tfstate`.
 - The same layout upgrades to separate AWS Organizations accounts by setting an `assume_role` ARN per environment in `providers.tf` (`D-001`).
 
-`dev`, `test`, and `prod` each call all three modules. Copy `backend.hcl.example` to `backend.hcl` when you are ready to configure remote state. Remote state uses native S3 locking (`use_lockfile = true`, `D-008`); a DynamoDB lock table is not required. Do not commit `backend.hcl`, `*.tfvars` local overrides, AWS account IDs, or state files.
+`dev`, `test`, and `prod` each call the data-lake, query-api, compute-service, and ml-pipeline modules. Copy `backend.hcl.example` to `backend.hcl` when you are ready to configure remote state. Remote state uses native S3 locking (`use_lockfile = true`, `D-008`); a DynamoDB lock table is not required. Do not commit `backend.hcl`, `*.tfvars` local overrides, AWS account IDs, or state files.
 
 ## Cost guardrails
 
@@ -73,6 +74,30 @@ Study the contract and routing rules in:
 - [`src/photonics_platform/etl/schema.py`](src/photonics_platform/etl/schema.py)
 - [`src/photonics_platform/etl/quarantine.py`](src/photonics_platform/etl/quarantine.py)
 
+## Query API
+
+The FastAPI service lives in [`src/photonics_platform/api/`](src/photonics_platform/api/). OpenAPI docs are at `/docs`. Athena access uses allowlisted named templates only (`D-010`).
+
+```bash
+uvicorn photonics_platform.api.app:app --reload --port 8000
+```
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/health` | Status, version `0.3.0`, environment, Athena database, and workgroup |
+| `GET` | `/v1/wafers` | Wafer lots discovered from curated S3 prefixes ($0 Athena scan) |
+| `GET` | `/v1/wafers/{lot_id}/yield` | Yield summary for a validated `lot_id` |
+| `GET` | `/v1/defects/summary?wafer_lot=LOT-001` | Defect-class breakdown |
+| `POST` | `/v1/queries/athena` | Named-query runner (`wafer_yield_by_lot`, `defect_summary`, `insertion_loss_outliers`) |
+
+`lot_id` and `wafer_lot` must match `^[A-Za-z0-9_-]{1,64}$` because `wafer_lot` partition projection is injected (`D-005`). The API rejects raw SQL strings.
+
+Build the Lambda zip with `python3 scripts/build_api_lambda.py`. The Docker image is the v0.4.0 ECS packaging path:
+
+```bash
+docker build -t photonics-query-api:0.3.0 .
+```
+
 ## Local checks
 
 ### Terraform
@@ -81,6 +106,7 @@ Install Terraform 1.6+ and run format plus validate. These commands do not need 
 
 ```bash
 terraform fmt -check -recursive infra
+python3 scripts/build_api_lambda.py --stub
 
 for env in dev test prod; do
   terraform -chdir="infra/envs/${env}" init -backend=false
@@ -120,7 +146,7 @@ Manual environment deploys use [`.github/workflows/deploy-infra.yml`](.github/wo
 4. Choose `environment` (`dev`, `test`, or `prod`) and `action` (`plan`, `apply`, or `destroy`). The default action is `plan`.
 5. Leave `enable_live_compute` and `enable_scheduled_etl` on `default` to use that environment's `terraform.tfvars.example` values, or override either flag with `false` or `true`.
 
-The job assumes the deploy role in `ca-central-1`, builds the Glue Python Shell wheel with `scripts/build_glue_wheel.py` (`D-009`), initializes S3 state at `state/{env}/terraform.tfstate` with `use_lockfile=true`, then runs the selected Terraform action. Pull-request CI stays credential-free.
+The job assumes the deploy role in `ca-central-1`, builds the Glue Python Shell wheel with `scripts/build_glue_wheel.py` (`D-009`) and the query API Lambda zip with `scripts/build_api_lambda.py` (`D-010`), initializes S3 state at `state/{env}/terraform.tfstate` with `use_lockfile=true`, then runs the selected Terraform action. Pull-request CI stays credential-free and writes a Lambda zip stub so Terraform validate does not need pip downloads.
 
 ## Roadmap
 

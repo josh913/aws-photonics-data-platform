@@ -1,6 +1,6 @@
 # Architecture overview
 
-This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`).
+This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`). v0.3.0 adds the FastAPI query and access REST API on Lambda + HTTP API Gateway, plus a Docker image for later ECS (`D-010`).
 
 Default region: `ca-central-1` (`D-003`).  
 Stack: Python, Terraform, and SQL (`D-004`).
@@ -26,6 +26,7 @@ flowchart TB
   subgraph layer3["3. Query and Inference API"]
     fastapi["FastAPI query and inference service"]
     lambda["Lambda and HTTP API Gateway<br/>~$0 live path"]
+    artifactsApi["Lambda zip in<br/>photonics-env-artifacts"]
     ecs["ALB and ECS Fargate<br/>enable_live_compute"]
   end
 
@@ -42,7 +43,9 @@ flowchart TB
   glue --> curated
   glue --> quarantine
   curated --> athena
+  curated --> fastapi
   athena --> fastapi
+  artifactsApi --> lambda
   fastapi --> lambda
   fastapi --> ecs
   curated --> pipeline
@@ -55,7 +58,7 @@ flowchart TB
 
 1. **Data Source.** Optical test records include wafer lot, die X/Y, insertion loss (dB), return loss (dB), wavelength (nm), pass/fail, defect class, and a UTC `measured_at` timestamp. The v0.2.0 generator writes raw JSONL under `raw/optical_tests/ingest_date=.../wafer_lot=.../` (`D-005`).
 2. **Serverless Data Platform.** Raw, curated, artifacts, and Athena-results buckets; Glue Catalog with partition projection; a Python Shell ETL job that installs `photonics_platform` from a wheel on the artifacts bucket; and an Athena workgroup with a bytes-scanned cutoff. Named queries filter `wafer_lot` because that partition uses injected projection (`D-005`, `D-009`). Row-level quarantine and the >20% batch fail-fast rule live in the ETL library (`D-006`). Scheduled ETL is off in `dev`/`test` (`D-007`). These services are the ~$0 live path.
-3. **Query & Inference API.** FastAPI serves wafer, yield, defect, Athena query, and later CV routes. Lambda + HTTP API Gateway is the default live path. ALB + ECS Fargate reuse the same container when `enable_live_compute` is true.
+3. **Query & Inference API.** FastAPI serves `/health`, `/v1/wafers`, yield, defect summary, and allowlisted Athena named queries (`D-010`). Wafer listing uses S3 prefixes under `curated/optical_tests/`. Lambda + HTTP API Gateway is the default live path; the Lambda zip is stored in `photonics-{env}-artifacts`. ALB + ECS Fargate reuse the same container when `enable_live_compute` is true (v0.4.0).
 4. **ML & Computer Vision Pipeline.** SageMaker Pipelines cover tabular yield anomaly detection and CV defect classification, with evaluation, conditional registry, retrain triggers, and dual SageMaker / local inference modes.
 
 ## Terraform layout
@@ -63,9 +66,10 @@ flowchart TB
 ```
 infra/
   modules/data-lake/         # S3, Glue, Athena, scheduled ETL toggle (v0.2.0)
+  modules/query-api/         # Lambda, HTTP API Gateway, least-privilege IAM (v0.3.0)
   modules/compute-service/   # ALB, ECS Fargate, scaling (v0.4.0)
   modules/ml-pipeline/       # SageMaker pipeline and endpoints (v0.5.0)
-  envs/dev|test|prod/        # Isolated roots calling all three modules
+  envs/dev|test|prod/        # Isolated roots calling all four modules
 ```
 
 Each environment root:

@@ -100,3 +100,14 @@ Key platform decisions are recorded here with stable `D-` IDs. Code comments sho
 **Decision:** Package the ETL library as a reproducible, zero-dependency PEP 427 wheel (`photonics_platform-0.2.2-py3-none-any.whl`) built by `scripts/build_glue_wheel.py`. Point Glue `--extra-py-files` at that wheel. Rely on Glue Python Shell's built-in `pyarrow` (7.0.0 on Python 3.9) and keep Parquet IO on APIs available in `pyarrow >= 7.0.0`. Store the Glue script and wheel in `photonics-{env}-artifacts` with versioning, SSE-S3, public-access blocks, and a TLS-only bucket policy. Grant the Glue ETL role read-only access to that bucket. Keep raw, curated, and quarantine permissions scoped as before.
 
 **Consequences:** Glue can import `photonics_platform` without a zip-path workaround or a pyarrow pip install. Artifact IAM and lifecycle stay separate from untrusted raw data. Terraform plan and apply rebuild the wheel through `data "external"` and the deploy workflow. The `.build/` output directory stays gitignored.
+
+## D-010 — Allowlisted Athena query templates and dual API packaging
+
+**Status:** Accepted  
+**Date:** 2026-12-22
+
+**Context:** Callers need a programmatic path to wafer lots, yield, defect summaries, and a small set of Athena analyses. Accepting raw SQL would bypass partition-injection rules and open an injection path. Live `dev` should stay near $0, while v0.4.0 still needs a container image for ECS Fargate.
+
+**Decision:** Expose a FastAPI query and access service with OpenAPI docs at `/docs`. Athena access goes through allowlisted named templates (`wafer_yield_by_lot`, `defect_summary`, `insertion_loss_outliers`) with strictly validated parameters. The API does not accept arbitrary raw SQL strings. Package the same service two ways: AWS Lambda (`python3.12`) behind HTTP API Gateway for the ~$0 serverless `dev` path, and a Docker image for ECS Fargate in v0.4.0. Store the Lambda deployment zip in `photonics-{env}-artifacts` (`D-009`), not in the raw bucket. Build the zip with `scripts/build_api_lambda.py` for Lambda Linux x86_64. Pull-request CI writes a stdlib stub zip so `terraform validate` stays credential-free and does not need pip network downloads.
+
+**Consequences:** Query parameters stay inspectable and compatible with injected `wafer_lot` projection (`D-005`). Idle `dev` cost stays on Lambda and HTTP API Gateway. Operators deploy the zip through the existing GitHub Actions workflow after the Lambda build step. v0.4.0 can run the Docker image without rewriting the API.
