@@ -93,9 +93,18 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ca-central-1
 
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
       - name: Build Glue Python Shell wheel
         working-directory: ${{ github.workspace }}
         run: python3 scripts/build_glue_wheel.py
+
+      - name: Build query API Lambda zip
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/build_api_lambda.py
 
       - name: Initialize Terraform
         env:

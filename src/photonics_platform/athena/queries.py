@@ -11,7 +11,9 @@ from __future__ import annotations
 import re
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_LOT = re.compile(r"^LOT-[A-Za-z0-9-]+$")
+# Injected wafer_lot projection requires a bounded token (D-005, D-010).
+LOT_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+_LOT = re.compile(LOT_ID_PATTERN)
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _WAFER = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -128,7 +130,9 @@ def _filter_clauses(*, wafer_lot: str | None, test_date: str | None) -> list[str
         clauses.append(f"test_date = '{test_date}'")
     if wafer_lot is not None:
         if not _LOT.match(wafer_lot):
-            raise ValueError(f"wafer_lot must look like LOT-XXX, got {wafer_lot!r}")
+            raise ValueError(
+                f"wafer_lot must match {LOT_ID_PATTERN}, got {wafer_lot!r}"
+            )
         clauses.append(f"wafer_lot = '{wafer_lot}'")
     return clauses
 

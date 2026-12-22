@@ -27,6 +27,21 @@ module "compute_service" {
   tags                = local.mandatory_tags
 }
 
+module "query_api" {
+  source = "../../modules/query-api"
+
+  environment                = var.environment
+  project                    = var.project
+  aws_region                 = var.aws_region
+  artifacts_bucket_name      = module.data_lake.artifacts_bucket_name
+  curated_bucket_name        = module.data_lake.curated_bucket_name
+  athena_results_bucket_name = module.data_lake.athena_results_bucket_name
+  glue_database_name         = module.data_lake.glue_database_name
+  glue_table_name            = module.data_lake.glue_table_name
+  athena_workgroup           = module.data_lake.athena_workgroup
+  tags                       = local.mandatory_tags
+}
+
 module "ml_pipeline" {
   source = "../../modules/ml-pipeline"
 

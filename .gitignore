@@ -41,6 +41,7 @@ pip-delete-this-directory.txt
 /lake/
 /data/
 infra/modules/data-lake/.build/
+infra/modules/query-api/.build/
 
 # Terraform
 **/.terraform/

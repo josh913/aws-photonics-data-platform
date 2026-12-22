@@ -13,7 +13,7 @@ This file is the contract for humans and coding agents working in `aws-photonics
 │   ├── decisions.md
 │   └── architecture/overview.md
 ├── infra/
-│   ├── modules/{data-lake,compute-service,ml-pipeline}/
+│   ├── modules/{data-lake,query-api,compute-service,ml-pipeline}/
 │   └── envs/{dev,test,prod}/
 ├── src/photonics_platform/
 └── tests/

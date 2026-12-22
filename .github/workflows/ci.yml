@@ -25,6 +25,9 @@ jobs:
       - name: Check Terraform formatting
         run: terraform fmt -check -recursive infra
 
+      - name: Write Lambda zip stub for validate
+        run: python3 scripts/build_api_lambda.py --stub
+
       - name: Validate environment roots
         run: |
           set -euo pipefail

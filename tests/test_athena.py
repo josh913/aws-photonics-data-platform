@@ -42,7 +42,7 @@ def test_insertion_loss_outliers_sql_uses_threshold() -> None:
 def test_query_builders_reject_unsafe_identifiers() -> None:
     with pytest.raises(ValueError, match="invalid SQL identifier"):
         wafer_yield_by_lot_sql("photonics_dev_catalog;drop")
-    with pytest.raises(ValueError, match="wafer_lot must look like"):
+    with pytest.raises(ValueError, match="wafer_lot must match"):
         defect_summary_sql("photonics_dev_catalog", wafer_lot="LOT-001' OR '1'='1")
 
 
