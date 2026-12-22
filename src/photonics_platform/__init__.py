@@ -7,9 +7,10 @@ from photonics_platform.config import (
     EnvironmentConfig,
     get_environment_config,
     live_compute_enabled,
+    scheduled_etl_enabled,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "DEFAULT_REGION",
@@ -19,4 +20,5 @@ __all__ = [
     "__version__",
     "get_environment_config",
     "live_compute_enabled",
+    "scheduled_etl_enabled",
 ]

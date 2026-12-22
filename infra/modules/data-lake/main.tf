@@ -10,14 +10,22 @@ locals {
 
   tags = merge(var.tags, local.mandatory_tags)
 
-  raw_bucket_name     = "${local.name_prefix}-raw"
-  curated_bucket_name = "${local.name_prefix}-curated"
-  glue_database_name  = replace("${local.name_prefix}-catalog", "-", "_")
-  athena_workgroup    = "${local.name_prefix}-athena"
+  raw_bucket_name            = "${local.name_prefix}-raw"
+  curated_bucket_name        = "${local.name_prefix}-curated"
+  athena_results_bucket_name = "${local.name_prefix}-athena-results"
+  glue_database_name         = replace("${local.name_prefix}-catalog", "-", "_")
+  glue_table_name            = "optical_tests"
+  glue_job_name              = "${local.name_prefix}-optical-etl"
+  glue_role_name             = "${local.name_prefix}-glue-etl"
+  athena_workgroup           = "${local.name_prefix}-athena"
 
   # D-002: data-lake resources are serverless. The flag is accepted so every
   # environment root can pass a uniform module interface.
   live_compute_enabled = var.enable_live_compute
+
+  glue_script_key  = "scripts/glue_job.py"
+  glue_package_key = "scripts/photonics_platform.zip"
 }
 
-# v0.1.0 stub: S3, Glue, and Athena resources land in v0.2.0.
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}

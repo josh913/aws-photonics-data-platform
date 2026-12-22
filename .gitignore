@@ -37,6 +37,11 @@ htmlcov/
 pip-log.txt
 pip-delete-this-directory.txt
 
+# Local lake output and Glue packaging artifacts
+/lake/
+/data/
+infra/modules/data-lake/.build/
+
 # Terraform
 **/.terraform/
 *.tfstate

@@ -9,11 +9,12 @@ from photonics_platform.config import (
     PROJECT_NAME,
     get_environment_config,
     live_compute_enabled,
+    scheduled_etl_enabled,
 )
 
 
 def test_package_version() -> None:
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.2.0"
 
 
 def test_default_region_and_project() -> None:
@@ -32,6 +33,7 @@ def test_default_region_and_project() -> None:
 )
 def test_live_compute_defaults(environment: str, expected: bool) -> None:
     assert live_compute_enabled(environment) is expected
+    assert scheduled_etl_enabled(environment) is expected
 
 
 @pytest.mark.parametrize("environment", ENVIRONMENTS)

@@ -1,5 +1,6 @@
 environment         = "prod"
 project             = "photonics"
 aws_region          = "ca-central-1"
-enable_live_compute = true
+enable_live_compute  = true
+enable_scheduled_etl = true
 # assume_role_arn   = "arn:aws:iam::ACCOUNT_ID:role/photonics-prod-terraform"
