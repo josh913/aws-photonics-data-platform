@@ -1,0 +1,191 @@
+name: Deploy infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        required: true
+        default: dev
+        options:
+          - dev
+          - test
+          - prod
+      action:
+        description: Terraform action
+        type: choice
+        required: true
+        default: plan
+        options:
+          - plan
+          - apply
+          - destroy
+      enable_live_compute:
+        description: Override enable_live_compute (default uses the environment tfvars)
+        type: choice
+        required: true
+        default: default
+        options:
+          - default
+          - "false"
+          - "true"
+      enable_scheduled_etl:
+        description: Override enable_scheduled_etl (default uses the environment tfvars)
+        type: choice
+        required: true
+        default: default
+        options:
+          - default
+          - "false"
+          - "true"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-infra-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Terraform ${{ inputs.action }} (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/envs/${{ inputs.environment }}
+    env:
+      AWS_REGION: ca-central-1
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          # Native S3 lockfiles (use_lockfile) are GA in Terraform 1.11+. D-008
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - name: Verify required secrets
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [[ -z "${AWS_DEPLOY_ROLE_ARN}" ]]; then
+            echo "Repository secret AWS_DEPLOY_ROLE_ARN is not set."
+            missing=1
+          fi
+          if [[ -z "${TF_STATE_BUCKET}" ]]; then
+            echo "Repository secret TF_STATE_BUCKET is not set."
+            missing=1
+          fi
+          exit "${missing}"
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+
+      - name: Initialize Terraform
+        env:
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        run: |
+          set -euo pipefail
+          # D-001 / D-008: per-environment state key and native S3 locking.
+          terraform init -input=false -reconfigure \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="key=state/${{ inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=ca-central-1" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      - name: Run Terraform
+        id: terraform
+        env:
+          TF_ACTION: ${{ inputs.action }}
+          ENABLE_LIVE_COMPUTE: ${{ inputs.enable_live_compute }}
+          ENABLE_SCHEDULED_ETL: ${{ inputs.enable_scheduled_etl }}
+        run: |
+          set -euo pipefail
+
+          tf_args=(-input=false -no-color -var-file=terraform.tfvars.example)
+          if [[ "${ENABLE_LIVE_COMPUTE}" != "default" ]]; then
+            tf_args+=(-var="enable_live_compute=${ENABLE_LIVE_COMPUTE}")
+          fi
+          if [[ "${ENABLE_SCHEDULED_ETL}" != "default" ]]; then
+            tf_args+=(-var="enable_scheduled_etl=${ENABLE_SCHEDULED_ETL}")
+          fi
+
+          log_file="${RUNNER_TEMP}/terraform-${TF_ACTION}.log"
+          set +e
+          case "${TF_ACTION}" in
+            plan)
+              terraform plan "${tf_args[@]}" | tee "${log_file}"
+              status=${PIPESTATUS[0]}
+              ;;
+            apply)
+              terraform apply -auto-approve "${tf_args[@]}" | tee "${log_file}"
+              status=${PIPESTATUS[0]}
+              ;;
+            destroy)
+              terraform destroy -auto-approve "${tf_args[@]}" | tee "${log_file}"
+              status=${PIPESTATUS[0]}
+              ;;
+            *)
+              echo "Unsupported action: ${TF_ACTION}"
+              status=1
+              ;;
+          esac
+          set -e
+
+          echo "status=${status}" >> "${GITHUB_OUTPUT}"
+          echo "log_file=${log_file}" >> "${GITHUB_OUTPUT}"
+          exit "${status}"
+
+      - name: Write workflow summary
+        if: always()
+        env:
+          TF_ACTION: ${{ inputs.action }}
+          TF_ENVIRONMENT: ${{ inputs.environment }}
+          ENABLE_LIVE_COMPUTE: ${{ inputs.enable_live_compute }}
+          ENABLE_SCHEDULED_ETL: ${{ inputs.enable_scheduled_etl }}
+          TF_STATUS: ${{ steps.terraform.outputs.status }}
+          TF_LOG_FILE: ${{ steps.terraform.outputs.log_file }}
+        run: |
+          set -euo pipefail
+
+          outcome="not started"
+          if [[ "${TF_STATUS}" == "0" ]]; then
+            outcome="succeeded"
+          elif [[ -n "${TF_STATUS}" ]]; then
+            outcome="failed (exit ${TF_STATUS})"
+          fi
+
+          {
+            echo "## Terraform ${TF_ACTION}"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Environment | \`${TF_ENVIRONMENT}\` |"
+            echo "| Action | \`${TF_ACTION}\` |"
+            echo "| \`enable_live_compute\` | \`${ENABLE_LIVE_COMPUTE}\` |"
+            echo "| \`enable_scheduled_etl\` | \`${ENABLE_SCHEDULED_ETL}\` |"
+            echo "| Region | \`ca-central-1\` |"
+            echo "| State key | \`state/${TF_ENVIRONMENT}/terraform.tfstate\` |"
+            echo "| Result | ${outcome} |"
+            echo
+            if [[ -n "${TF_LOG_FILE}" && -f "${TF_LOG_FILE}" ]]; then
+              echo "### Terraform output"
+              echo
+              echo '```'
+              tail -n 80 "${TF_LOG_FILE}"
+              echo '```'
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"

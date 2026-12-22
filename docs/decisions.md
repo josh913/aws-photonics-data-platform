@@ -78,3 +78,14 @@ Key platform decisions are recorded here with stable `D-` IDs. Code comments sho
 **Decision:** Gate the Glue scheduled trigger with `var.enable_scheduled_etl`. Default the flag to `false` in `dev` and `test`, and to `true` in `prod`. Operators start the job on demand in non-prod.
 
 **Consequences:** Accidental applies in `dev` or `test` do not create a running schedule. `prod` plans include the daily trigger. Coding agents must not change the `dev` or `test` default to `true`.
+
+## D-008 — Keyless GitHub Actions OIDC and native S3 state locking for manual deploys
+
+**Status:** Accepted  
+**Date:** 2026-12-22
+
+**Context:** Operators need a GitHub Web UI path to plan, apply, or destroy an environment without storing long-lived AWS access keys in the repository. Concurrent Terraform runs also need a lock that does not require a DynamoDB table. Default pull-request CI must stay credential-free.
+
+**Decision:** Add `.github/workflows/deploy-infra.yml`, triggered only by `workflow_dispatch`. Authenticate with GitHub OIDC through `aws-actions/configure-aws-credentials` and the repository secret `AWS_DEPLOY_ROLE_ARN` in `ca-central-1`. Initialize remote state from the repository secret `TF_STATE_BUCKET` with key `state/{env}/terraform.tfstate`, `encrypt=true`, and native S3 locking (`use_lockfile=true`). Default the workflow action to `plan`. Keep `enable_live_compute` and `enable_scheduled_etl` on the environment `terraform.tfvars.example` defaults unless the operator overrides them. Run deploy jobs on Terraform 1.11 or later so `use_lockfile` is generally available.
+
+**Consequences:** Pull-request CI remains free of AWS credentials. Manual deploys use short-lived OIDC credentials. State keys stay isolated per `D-001`, and locking uses the S3 lockfile instead of DynamoDB. Operators own `apply` and `destroy`; coding agents do not run those commands.
