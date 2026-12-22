@@ -58,6 +58,16 @@ variable "athena_workgroup" {
   description = "Athena workgroup name."
 }
 
+variable "api_key_ssm_param_name" {
+  type        = string
+  description = "SSM parameter name that stores the query API X-API-Key. D-012"
+}
+
+variable "api_key_ssm_param_arn" {
+  type        = string
+  description = "SSM parameter ARN granted to the ECS task role for GetParameter. D-012"
+}
+
 variable "tags" {
   type        = map(string)
   description = "Additional tags merged with the mandatory Environment, Project, and ManagedBy tags."

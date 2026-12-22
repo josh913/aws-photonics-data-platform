@@ -85,6 +85,26 @@ data "aws_iam_policy_document" "query_api" {
       "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:${local.log_group}:*",
     ]
   }
+
+  # D-012: least-privilege read of the query API key SecureString.
+  statement {
+    sid       = "ReadQueryApiKey"
+    effect    = "Allow"
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.api_key.arn]
+  }
+
+  statement {
+    sid       = "DecryptQueryApiKey"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${data.aws_region.current.name}.amazonaws.com"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "query_api" {

@@ -28,6 +28,23 @@ locals {
 
   curated_bucket_arn        = "arn:aws:s3:::${var.curated_bucket_name}"
   athena_results_bucket_arn = "arn:aws:s3:::${var.athena_results_bucket_name}"
+
+  # D-012: SSM SecureString holds the shared X-API-Key for Lambda and ECS.
+  api_key_ssm_name = "/photonics/${var.environment}/query-api/api-key"
+}
+
+# D-012: 32-character URL-safe key. Standard-tier SSM SecureString is $0/month.
+resource "random_password" "api_key" {
+  length  = 32
+  special = false
+}
+
+resource "aws_ssm_parameter" "api_key" {
+  name  = local.api_key_ssm_name
+  type  = "SecureString"
+  tier  = "Standard"
+  value = random_password.api_key.result
+  tags  = local.tags
 }
 
 data "aws_caller_identity" "current" {}

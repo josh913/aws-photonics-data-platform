@@ -57,6 +57,25 @@ variable "lambda_package_path" {
   default     = ""
 }
 
+variable "throttling_rate_limit" {
+  type        = number
+  description = "HTTP API Gateway default steady-state request rate (requests per second). D-012"
+  default     = 5
+}
+
+variable "throttling_burst_limit" {
+  type        = number
+  description = "HTTP API Gateway default burst request limit. D-012"
+  default     = 10
+}
+
+variable "lambda_reserved_concurrency" {
+  type        = number
+  description = "Reserved concurrent executions cap for the query API Lambda. Pass null to disable the cap. D-012"
+  default     = 5
+  nullable    = true
+}
+
 variable "tags" {
   type        = map(string)
   description = "Additional tags merged with the mandatory Environment, Project, and ManagedBy tags."

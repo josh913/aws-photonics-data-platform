@@ -1,17 +1,18 @@
 """FastAPI query and access service.
 
 OpenAPI docs are served at ``/docs``. Named Athena templates only; raw SQL is
-rejected (D-010).
+rejected (D-010). ``/v1`` routes require ``X-API-Key`` (D-012).
 """
 
 from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query
 
 from photonics_platform import __version__
 from photonics_platform.api.athena_client import AthenaQueryClient, AthenaQueryError
+from photonics_platform.api.auth import require_api_key
 from photonics_platform.api.schemas import (
     LOT_ID_PATTERN,
     AthenaQueryRequest,
@@ -44,7 +45,8 @@ def create_app() -> FastAPI:
         version=__version__,
         description=(
             "Programmatic access to curated photonic wafer optical tests. "
-            "Athena queries use allowlisted named templates (D-010)."
+            "Athena queries use allowlisted named templates (D-010). "
+            "Send X-API-Key on /v1 routes (D-012)."
         ),
     )
 
@@ -58,13 +60,15 @@ def create_app() -> FastAPI:
             athena_workgroup=settings.athena_workgroup,
         )
 
-    @application.get("/v1/wafers", response_model=WaferListResponse)
+    v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_api_key)])
+
+    @v1.get("/wafers", response_model=WaferListResponse)
     def list_wafers(
         client: Annotated[AthenaQueryClient, Depends(get_query_client)],
     ) -> WaferListResponse:
         return WaferListResponse(wafer_lots=client.list_wafer_lots())
 
-    @application.get("/v1/wafers/{lot_id}/yield", response_model=YieldSummaryResponse)
+    @v1.get("/wafers/{lot_id}/yield", response_model=YieldSummaryResponse)
     def wafer_yield(
         lot_id: LotId,
         client: Annotated[AthenaQueryClient, Depends(get_query_client)],
@@ -77,7 +81,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=f"no curated rows for lot {lot_id}")
         return YieldSummaryResponse(**summary)
 
-    @application.get("/v1/defects/summary", response_model=DefectSummaryResponse)
+    @v1.get("/defects/summary", response_model=DefectSummaryResponse)
     def defects_summary(
         wafer_lot: WaferLotQuery,
         client: Annotated[AthenaQueryClient, Depends(get_query_client)],
@@ -97,7 +101,7 @@ def create_app() -> FastAPI:
             ],
         )
 
-    @application.post("/v1/queries/athena", response_model=AthenaQueryResponse)
+    @v1.post("/queries/athena", response_model=AthenaQueryResponse)
     def run_athena_query(
         body: AthenaQueryRequest,
         client: Annotated[AthenaQueryClient, Depends(get_query_client)],
@@ -116,6 +120,7 @@ def create_app() -> FastAPI:
             rows=rows,
         )
 
+    application.include_router(v1)
     return application
 
 

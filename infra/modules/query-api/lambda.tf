@@ -27,6 +27,9 @@ resource "aws_lambda_function" "query_api" {
   source_code_hash  = filebase64sha256(local.lambda_package_path)
   tags              = local.tags
 
+  # D-012: reserved concurrency caps Lambda fan-out and denial-of-wallet spend.
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
+
   environment {
     variables = {
       ENVIRONMENT            = var.environment
@@ -34,6 +37,7 @@ resource "aws_lambda_function" "query_api" {
       ATHENA_WORKGROUP       = var.athena_workgroup
       ATHENA_OUTPUT_LOCATION = local.athena_output_location
       CURATED_BUCKET         = var.curated_bucket_name
+      API_KEY_SSM_PARAM      = aws_ssm_parameter.api_key.name
     }
   }
 

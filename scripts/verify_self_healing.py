@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -35,8 +36,12 @@ def normalize_base_url(alb_dns: str) -> str:
     return f"http://{host.rstrip('/')}/"
 
 
-def fetch_json(url: str, timeout: float = 10) -> dict[str, Any]:
-    request = urllib.request.Request(url, method="GET")
+def fetch_json(
+    url: str,
+    timeout: float = 10,
+    headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    request = urllib.request.Request(url, method="GET", headers=headers or {})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             status = getattr(response, "status", 200)
@@ -195,6 +200,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cluster", help="ECS cluster name (required with --kill-one-task)")
     parser.add_argument("--service", help="ECS service name (required with --kill-one-task)")
     parser.add_argument("--region", default=DEFAULT_REGION, help="AWS region for ECS API calls")
+    parser.add_argument(
+        "--api-key",
+        default=os.environ.get("PHOTONICS_API_KEY"),
+        help="X-API-Key for /v1 routes. Defaults to PHOTONICS_API_KEY. D-012",
+    )
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     parser.add_argument("--interval", type=float, default=DEFAULT_INTERVAL_SECONDS)
     return parser
@@ -206,7 +216,12 @@ def main(argv: list[str] | None = None, ecs_client: Any | None = None) -> int:
 
     health = check_health(base_url)
     print(json.dumps({"check": "health", "result": health}, sort_keys=True))
-    yield_payload = check_yield(base_url, lot_id=args.lot_id)
+
+    def yield_fetcher(url: str) -> dict[str, Any]:
+        headers = {"X-API-Key": args.api_key} if args.api_key else None
+        return fetch_json(url, headers=headers)
+
+    yield_payload = check_yield(base_url, lot_id=args.lot_id, fetcher=yield_fetcher)
     print(json.dumps({"check": "yield", "result": yield_payload}, sort_keys=True))
 
     if not args.kill_one_task:

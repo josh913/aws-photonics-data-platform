@@ -82,7 +82,7 @@ def test_normalize_base_url_adds_http() -> None:
 def test_check_health_and_yield_accept_ok_payloads() -> None:
     def fetcher(url: str) -> dict[str, Any]:
         if url.endswith("/health"):
-            return {"status": "ok", "version": "0.4.0"}
+            return {"status": "ok", "version": "0.4.1"}
         return {"lot_id": "LOT-001", "yield_pct": 80.0}
 
     health = verify.check_health("http://alb.example.local/", fetcher=fetcher)
@@ -162,7 +162,7 @@ def test_wait_for_recovery_times_out_when_task_is_not_replaced() -> None:
 
 
 def test_main_requires_cluster_and_service_for_kill(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fetcher(url: str) -> dict[str, Any]:
+    def fetcher(url: str, **_kwargs: Any) -> dict[str, Any]:
         if url.endswith("/health"):
             return {"status": "ok"}
         return {"lot_id": "LOT-001"}
@@ -175,7 +175,7 @@ def test_main_requires_cluster_and_service_for_kill(monkeypatch: pytest.MonkeyPa
 def test_main_kill_one_task_polls_until_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     ecs = FakeEcs(recover_after_polls=0)
 
-    def fetcher(url: str) -> dict[str, Any]:
+    def fetcher(url: str, **_kwargs: Any) -> dict[str, Any]:
         if url.endswith("/health"):
             return {"status": "ok"}
         return {"lot_id": "LOT-001", "yield_pct": 91.0}

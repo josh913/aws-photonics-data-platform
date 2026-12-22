@@ -125,6 +125,26 @@ data "aws_iam_policy_document" "task" {
       "${local.athena_results}/*",
     ]
   }
+
+  # D-012: least-privilege read of the query API key SecureString.
+  statement {
+    sid       = "ReadQueryApiKey"
+    effect    = "Allow"
+    actions   = ["ssm:GetParameter"]
+    resources = [var.api_key_ssm_param_arn]
+  }
+
+  statement {
+    sid       = "DecryptQueryApiKey"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${data.aws_region.current[0].name}.amazonaws.com"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "task" {
