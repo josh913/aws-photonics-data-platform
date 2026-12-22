@@ -1,9 +1,11 @@
 # Architecture overview
 
-This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`). v0.3.0 adds the FastAPI query and access REST API on Lambda + HTTP API Gateway, plus a Docker image for ECS (`D-010`). v0.4.0 runs that image on auto-scaling, self-healing ECS Fargate behind an ALB when `enable_live_compute` is true (`D-011`). v0.4.1 adds API Gateway throttling, a Lambda reserved-concurrency ceiling, and SSM-backed `X-API-Key` authentication on `/v1/*` (`D-012`). v0.4.2 defaults Lambda reserved concurrency to `null` in `dev` and `test` so newly opened accounts with a 10-execution regional quota can apply, while `prod` still sets `reserved_concurrent_executions = 5` (`D-012`).
+This document describes the AWS Photonics Data & ML Platform at **v0.5.0**. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`). v0.3.0 adds the FastAPI query and access REST API on Lambda + HTTP API Gateway, plus a Docker image for ECS (`D-010`). v0.4.0 runs that image on auto-scaling, self-healing ECS Fargate behind an ALB when `enable_live_compute` is true (`D-011`). v0.4.1 adds API Gateway throttling, a Lambda reserved-concurrency ceiling, and SSM-backed `X-API-Key` authentication on `/v1/*` (`D-012`). v0.4.2 defaults Lambda reserved concurrency to `null` in `dev` and `test` so newly opened accounts with a 10-execution regional quota can apply, while `prod` still sets `reserved_concurrent_executions = 5` (`D-012`). v0.5.0 adds SageMaker Pipelines, dual-mode CV inference, a drift monitor, retrain triggers, and the interview walkthrough (`D-013`).
 
 Default region: `ca-central-1` (`D-003`).  
 Stack: Python, Terraform, and SQL (`D-004`).
+
+Interview notes: [`docs/interview-walkthrough.md`](../interview-walkthrough.md).
 
 ## Target architecture
 
@@ -18,23 +20,30 @@ flowchart TB
     raw["S3 raw zone<br/>photonics-env-raw"]
     artifacts["S3 artifacts<br/>photonics-env-artifacts"]
     quarantine["S3 quarantine prefix<br/>quarantine/optical_tests"]
-    glue["Glue Catalog and ETL"]
+    glue["Glue Catalog and ETL wheel"]
     curated["S3 curated Parquet<br/>photonics-env-curated"]
-    athena["Athena workgroup and named queries"]
+    athena["Athena workgroup, partition projection, named queries"]
   end
 
   subgraph layer3["3. Query and Inference API"]
     fastapi["FastAPI query and inference service"]
-    lambda["Lambda and HTTP API Gateway<br/>~$0 live path"]
-    artifactsApi["Lambda zip in<br/>photonics-env-artifacts"]
-    ecr["ECR<br/>photonics-env-query-api"]
-    ecs["ALB and ECS Fargate<br/>enable_live_compute"]
+    ssm["SSM Parameter Store X-API-Key"]
+    apigw["HTTP API Gateway throttling<br/>5 req/s, burst 10"]
+    lambda["Lambda zip in photonics-env-artifacts<br/>~$0 live path"]
+    ecr["ECR photonics-env-query-api"]
+    alb["Internet-facing ALB"]
+    ecs["ECS Fargate<br/>enable_live_compute"]
+    oidc["GitHub Actions OIDC deploys"]
   end
 
   subgraph layer4["4. ML and Computer Vision Pipeline"]
-    pipeline["SageMaker Pipeline<br/>preprocess, train, evaluate"]
-    registry["Conditional model registry"]
-    cv["CV wafer-die defect inference<br/>/v1/cv/predict"]
+    pipeline["SageMaker Pipelines<br/>tabular yield and CV defect"]
+    stages["Preprocess, Train, Evaluate"]
+    registry["Conditional model registry<br/>photonics-env-defect-models"]
+    drift["Drift monitor<br/>/v1/ml/drift-check"]
+    retrain["Retrain trigger<br/>/v1/ml/retrain"]
+    cv["Dual-mode CV inference<br/>/v1/cv/predict"]
+    endpoint["SageMaker endpoint<br/>enable_live_compute and image URI"]
   end
 
   synth --> raw
@@ -46,22 +55,31 @@ flowchart TB
   curated --> athena
   curated --> fastapi
   athena --> fastapi
-  artifactsApi --> lambda
+  ssm --> fastapi
   fastapi --> lambda
+  lambda --> apigw
   fastapi --> ecs
   ecr --> ecs
+  alb --> ecs
+  oidc --> artifacts
   curated --> pipeline
-  pipeline --> registry
+  artifacts --> pipeline
+  pipeline --> stages
+  stages --> registry
   registry --> cv
+  curated --> drift
+  drift --> retrain
+  retrain --> pipeline
   cv --> fastapi
+  endpoint --> cv
 ```
 
 ### Layer notes
 
-1. **Data Source.** Optical test records include wafer lot, die X/Y, insertion loss (dB), return loss (dB), wavelength (nm), pass/fail, defect class, and a UTC `measured_at` timestamp. The v0.2.0 generator writes raw JSONL under `raw/optical_tests/ingest_date=.../wafer_lot=.../` (`D-005`).
+1. **Data Source.** Optical test records include wafer lot, die X/Y, insertion loss (dB), return loss (dB), wavelength (nm), pass/fail, defect class, and a UTC `measured_at` timestamp. The generator writes raw JSONL under `raw/optical_tests/ingest_date=.../wafer_lot=.../` (`D-005`).
 2. **Serverless Data Platform.** Raw, curated, artifacts, and Athena-results buckets; Glue Catalog with partition projection; a Python Shell ETL job that installs `photonics_platform` from a wheel on the artifacts bucket; and an Athena workgroup with a bytes-scanned cutoff. Named queries filter `wafer_lot` because that partition uses injected projection (`D-005`, `D-009`). Row-level quarantine and the >20% batch fail-fast rule live in the ETL library (`D-006`). Scheduled ETL is off in `dev`/`test` (`D-007`). These services are the ~$0 live path.
-3. **Query & Inference API.** FastAPI serves `/health`, `/v1/wafers`, yield, defect summary, and allowlisted Athena named queries (`D-010`). Wafer listing uses S3 prefixes under `curated/optical_tests/`. Lambda + HTTP API Gateway is the default live path; the Lambda zip is stored in `photonics-{env}-artifacts`. HTTP API Gateway throttles the `$default` stage at 5 req/s with burst 10. `dev` and `test` leave Lambda concurrency unreserved and rely on AWS's 10-execution regional quota; `prod` sets `reserved_concurrent_executions = 5`. `/v1/*` requires `X-API-Key` loaded from SSM Parameter Store (`D-012`). `/health` and `/docs` stay unauthenticated. When `enable_live_compute` is true, the same container runs on ECS Fargate behind an internet-facing ALB, with two desired tasks, CPU and request-count scaling, Toronto business-hours schedules, a deployment circuit breaker, and `/health` replacement (`D-011`). The ECS task role reads the same SSM API key. Demo tasks use public subnets to avoid NAT Gateway cost; production hardening uses private subnets with NAT or VPC endpoints.
-4. **ML & Computer Vision Pipeline.** SageMaker Pipelines cover tabular yield anomaly detection and CV defect classification, with evaluation, conditional registry, retrain triggers, and dual SageMaker / local inference modes.
+3. **Query & Inference API.** FastAPI serves `/health`, `/v1/wafers`, yield, defect summary, allowlisted Athena named queries, `/v1/cv/predict`, `/v1/ml/drift-check`, and `/v1/ml/retrain` (`D-010`, `D-013`). Wafer listing uses S3 prefixes under `curated/optical_tests/`. Lambda + HTTP API Gateway is the default live path; the Lambda zip is stored in `photonics-{env}-artifacts`. HTTP API Gateway throttles the `$default` stage at 5 req/s with burst 10. `dev` and `test` leave Lambda concurrency unreserved and rely on AWS's 10-execution regional quota; `prod` sets `reserved_concurrent_executions = 5`. `/v1/*` requires `X-API-Key` loaded from SSM Parameter Store (`D-012`). `/health` and `/docs` stay unauthenticated. When `enable_live_compute` is true, the same container runs on ECS Fargate behind an internet-facing ALB, with two desired tasks, CPU and request-count scaling, Toronto business-hours schedules, a deployment circuit breaker, and `/health` replacement (`D-011`). The ECS task role reads the same SSM API key. Demo tasks use public subnets to avoid NAT Gateway cost; production hardening uses private subnets with NAT or VPC endpoints. GitHub Actions deploys infrastructure and images with keyless OIDC (`D-008`).
+4. **ML & Computer Vision Pipeline.** Two SageMaker Pipelines cover tabular yield anomaly detection (curated `insertion_loss_db`, `return_loss_db`, `wavelength_nm`, lot yield) and CV wafer-die defect classification (`none`, `scratch`, `particle`, `edge_chip`, `misalignment`). Each pipeline runs Preprocess → Train → Evaluate → Conditional Model Registry (`D-013`). The drift monitor compares batch optical metrics with a baseline and recommends `retrain` or `monitor`. Retrain can be manual (`POST /v1/ml/retrain`) or event-driven (disabled EventBridge rules in `dev`/`test`). `/v1/cv/predict` uses local pure-Python inference when live compute is off, and SageMaker Runtime when an endpoint is configured. Hourly endpoints stay gated so idle `dev` remains $0.00/hr.
 
 ## Terraform layout
 
@@ -70,21 +88,21 @@ infra/
   modules/data-lake/         # S3, Glue, Athena, scheduled ETL toggle (v0.2.0)
   modules/query-api/         # Lambda, HTTP API Gateway, throttling, SSM API key (v0.4.2)
   modules/compute-service/   # VPC, ALB, ECR, ECS Fargate, scaling, alarms (v0.4.0)
-  modules/ml-pipeline/       # SageMaker pipeline and endpoints (v0.5.0)
+  modules/ml-pipeline/       # SageMaker IAM, pipelines, registry, EventBridge, gated endpoints (v0.5.0)
   envs/dev|test|prod/        # Isolated roots calling all four modules
 ```
 
 Each environment root:
 
 - Defaults the AWS provider region to `ca-central-1`.
-- Passes `environment`, region, tags, `enable_live_compute`, and `enable_scheduled_etl` into the data-lake module.
+- Passes `environment`, region, tags, `enable_live_compute`, `enable_scheduled_etl`, and `enable_scheduled_retrain` into the modules.
 - Uses remote state key `state/{env}/terraform.tfstate` (see `backend.hcl.example`).
 - Locks remote state with native S3 lockfiles (`use_lockfile = true`, `D-008`).
 - Names resources `photonics-{env}-*` and applies tags `Environment`, `Project`, and `ManagedBy` (`D-001`).
 
 ### Cost guardrail
 
-`enable_live_compute` gates hourly resources (`D-002`, `D-011`). When the flag is false, compute-service creates zero ALB, ECS, ECR, VPC, or alarm resources:
+`enable_live_compute` gates hourly resources (`D-002`, `D-011`, `D-013`). When the flag is false, compute-service creates zero ALB, ECS, ECR, VPC, or alarm resources, and ml-pipeline creates zero SageMaker endpoints:
 
 | Environment | Default |
 |-------------|---------|
@@ -92,9 +110,11 @@ Each environment root:
 | `test` | `false` |
 | `prod` | `true` |
 
-### Scheduled ETL guardrail
+SageMaker endpoints also require a non-empty `sagemaker_model_image_uri`, so apply succeeds without a pre-trained model artifact.
 
-`enable_scheduled_etl` gates the Glue scheduled trigger (`D-007`):
+### Scheduled ETL and retrain guardrails
+
+`enable_scheduled_etl` gates the Glue scheduled trigger (`D-007`). `enable_scheduled_retrain` gates SageMaker retrain EventBridge rules (`D-013`):
 
 | Environment | Default |
 |-------------|---------|
@@ -108,7 +128,7 @@ Operators plan, apply, or destroy an environment from the GitHub Actions Web UI 
 
 ## Lake layout and quarantine
 
-Raw, curated, and quarantine objects follow `D-005`. Glue job scripts and the ETL wheel live in `photonics-{env}-artifacts` so trusted code stays off the untrusted raw zone (`D-009`). The ETL validates each row against the schema contract. Bad rows go to quarantine with an `error_reason`. If more than 20% of a batch fails, the whole batch is quarantined and Curated is left unchanged (`D-006`). Read `src/photonics_platform/etl/schema.py` and `src/photonics_platform/etl/quarantine.py` for the implementation.
+Raw, curated, and quarantine objects follow `D-005`. Glue job scripts and the ETL wheel live in `photonics-{env}-artifacts` so trusted code stays off the untrusted raw zone (`D-009`). ML training artifacts use the `ml/*` prefix on the same artifacts bucket (`D-013`). The ETL validates each row against the schema contract. Bad rows go to quarantine with an `error_reason`. If more than 20% of a batch fails, the whole batch is quarantined and Curated is left unchanged (`D-006`). Read `src/photonics_platform/etl/schema.py` and `src/photonics_platform/etl/quarantine.py` for the implementation.
 
 ## Multi-account upgrade path
 

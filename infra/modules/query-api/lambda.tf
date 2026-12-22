@@ -32,12 +32,18 @@ resource "aws_lambda_function" "query_api" {
 
   environment {
     variables = {
-      ENVIRONMENT            = var.environment
-      ATHENA_DATABASE        = var.glue_database_name
-      ATHENA_WORKGROUP       = var.athena_workgroup
-      ATHENA_OUTPUT_LOCATION = local.athena_output_location
-      CURATED_BUCKET         = var.curated_bucket_name
-      API_KEY_SSM_PARAM      = aws_ssm_parameter.api_key.name
+      ENVIRONMENT                     = var.environment
+      ATHENA_DATABASE                 = var.glue_database_name
+      ATHENA_WORKGROUP                = var.athena_workgroup
+      ATHENA_OUTPUT_LOCATION          = local.athena_output_location
+      CURATED_BUCKET                  = var.curated_bucket_name
+      API_KEY_SSM_PARAM               = aws_ssm_parameter.api_key.name
+      ENABLE_LIVE_COMPUTE             = var.enable_live_compute ? "true" : "false"
+      CV_INFERENCE_MODE               = var.cv_inference_mode
+      SAGEMAKER_ENDPOINT_NAME         = var.sagemaker_endpoint_name
+      SAGEMAKER_PIPELINE_NAME_TABULAR = var.sagemaker_pipeline_name_tabular
+      SAGEMAKER_PIPELINE_NAME_CV      = var.sagemaker_pipeline_name_cv
+      SAGEMAKER_PIPELINE_NAME         = var.sagemaker_pipeline_name_cv
     }
   }
 

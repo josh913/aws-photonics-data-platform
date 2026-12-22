@@ -33,6 +33,18 @@ variable "enable_scheduled_etl" {
   default     = false
 }
 
+variable "enable_scheduled_retrain" {
+  type        = bool
+  description = "Scheduled and S3-event retrain rules. Keep false in test for $0 idle cost. D-007, D-013"
+  default     = false
+}
+
+variable "sagemaker_model_image_uri" {
+  type        = string
+  description = "Optional SageMaker inference image URI. Leave empty so apply needs no model artifact. D-013"
+  default     = ""
+}
+
 variable "assume_role_arn" {
   type        = string
   description = "Optional IAM role ARN for the AWS Organizations multi-account upgrade path (D-001). Leave unset for single-account use. Do not commit account IDs."

@@ -17,13 +17,22 @@ from photonics_platform.api.schemas import (
     LOT_ID_PATTERN,
     AthenaQueryRequest,
     AthenaQueryResponse,
+    CvPredictRequest,
+    CvPredictResponse,
     DefectClassCount,
     DefectSummaryResponse,
+    DriftCheckRequest,
+    DriftCheckResponse,
     HealthResponse,
+    RetrainRequest,
+    RetrainResponse,
     WaferListResponse,
     YieldSummaryResponse,
 )
 from photonics_platform.api.settings import ApiSettings, load_settings
+from photonics_platform.ml.cv_inference import CvInferenceError, predict_defect
+from photonics_platform.ml.drift import check_drift
+from photonics_platform.ml.retrain import trigger_retrain
 
 LotId = Annotated[str, Path(pattern=LOT_ID_PATTERN, min_length=1, max_length=64)]
 WaferLotQuery = Annotated[str, Query(pattern=LOT_ID_PATTERN, min_length=1, max_length=64)]
@@ -46,7 +55,8 @@ def create_app() -> FastAPI:
         description=(
             "Programmatic access to curated photonic wafer optical tests. "
             "Athena queries use allowlisted named templates (D-010). "
-            "Send X-API-Key on /v1 routes (D-012)."
+            "Send X-API-Key on /v1 routes (D-012). "
+            "CV inference, drift checks, and retrain triggers follow D-013."
         ),
     )
 
@@ -119,6 +129,27 @@ def create_app() -> FastAPI:
             parameters=body.parameters,
             rows=rows,
         )
+
+    @v1.post("/cv/predict", response_model=CvPredictResponse)
+    def cv_predict(body: CvPredictRequest) -> CvPredictResponse:
+        try:
+            result = predict_defect(body.model_dump())
+        except CvInferenceError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return CvPredictResponse(**result)
+
+    @v1.post("/ml/drift-check", response_model=DriftCheckResponse)
+    def drift_check(body: DriftCheckRequest) -> DriftCheckResponse:
+        try:
+            report = check_drift(body.batch.model_dump(), body.baseline.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return DriftCheckResponse(**report.to_dict())
+
+    @v1.post("/ml/retrain", response_model=RetrainResponse)
+    def retrain(body: RetrainRequest) -> RetrainResponse:
+        result = trigger_retrain(body.workload, body.reason, dry_run=body.dry_run)
+        return RetrainResponse(**result.to_dict())
 
     application.include_router(v1)
     return application

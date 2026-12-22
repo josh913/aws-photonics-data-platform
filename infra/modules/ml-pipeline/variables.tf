@@ -26,6 +26,28 @@ variable "enable_live_compute" {
   default     = false
 }
 
+variable "enable_scheduled_retrain" {
+  type        = bool
+  description = "When true, scheduled and S3-event retrain rules are ENABLED. Default false in dev/test. D-007, D-013"
+  default     = false
+}
+
+variable "curated_bucket_name" {
+  type        = string
+  description = "Curated Parquet bucket read by SageMaker processing jobs."
+}
+
+variable "artifacts_bucket_name" {
+  type        = string
+  description = "Artifacts bucket for ML prefixes under ml/*. D-009"
+}
+
+variable "sagemaker_model_image_uri" {
+  type        = string
+  description = "Optional inference image URI. Endpoints are created only when this is set and enable_live_compute is true. D-013"
+  default     = ""
+}
+
 variable "tags" {
   type        = map(string)
   description = "Additional tags merged with the mandatory Environment, Project, and ManagedBy tags."

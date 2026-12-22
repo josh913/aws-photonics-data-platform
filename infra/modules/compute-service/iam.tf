@@ -126,6 +126,31 @@ data "aws_iam_policy_document" "task" {
     ]
   }
 
+  # D-013: ECS tasks share the dual-mode CV and retrain permissions.
+  statement {
+    sid    = "SageMakerCvInference"
+    effect = "Allow"
+    actions = [
+      "sagemaker:InvokeEndpoint",
+    ]
+    resources = [
+      "arn:aws:sagemaker:${data.aws_region.current[0].name}:${data.aws_caller_identity.current[0].account_id}:endpoint/${local.name_prefix}-cv",
+    ]
+  }
+
+  statement {
+    sid    = "SageMakerStartPipeline"
+    effect = "Allow"
+    actions = [
+      "sagemaker:StartPipelineExecution",
+      "sagemaker:DescribePipeline",
+    ]
+    resources = [
+      "arn:aws:sagemaker:${data.aws_region.current[0].name}:${data.aws_caller_identity.current[0].account_id}:pipeline/${local.name_prefix}-ml-tabular",
+      "arn:aws:sagemaker:${data.aws_region.current[0].name}:${data.aws_caller_identity.current[0].account_id}:pipeline/${local.name_prefix}-ml-cv",
+    ]
+  }
+
   # D-012: least-privilege read of the query API key SecureString.
   statement {
     sid       = "ReadQueryApiKey"

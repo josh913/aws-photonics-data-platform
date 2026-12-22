@@ -86,6 +86,32 @@ data "aws_iam_policy_document" "query_api" {
     ]
   }
 
+  # D-013: invoke the CV endpoint and start pipeline executions. Harmless
+  # when the endpoint is gated off; the API stays in local inference mode.
+  statement {
+    sid    = "SageMakerCvInference"
+    effect = "Allow"
+    actions = [
+      "sagemaker:InvokeEndpoint",
+    ]
+    resources = [
+      "arn:aws:sagemaker:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:endpoint/${local.name_prefix}-cv",
+    ]
+  }
+
+  statement {
+    sid    = "SageMakerStartPipeline"
+    effect = "Allow"
+    actions = [
+      "sagemaker:StartPipelineExecution",
+      "sagemaker:DescribePipeline",
+    ]
+    resources = [
+      "arn:aws:sagemaker:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:pipeline/${local.name_prefix}-ml-tabular",
+      "arn:aws:sagemaker:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:pipeline/${local.name_prefix}-ml-cv",
+    ]
+  }
+
   # D-012: least-privilege read of the query API key SecureString.
   statement {
     sid       = "ReadQueryApiKey"

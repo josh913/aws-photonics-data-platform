@@ -68,6 +68,30 @@ variable "api_key_ssm_param_arn" {
   description = "SSM parameter ARN granted to the ECS task role for GetParameter. D-012"
 }
 
+variable "cv_inference_mode" {
+  type        = string
+  description = "CV inference mode: local or sagemaker. D-013"
+  default     = "local"
+}
+
+variable "sagemaker_endpoint_name" {
+  type        = string
+  description = "SageMaker CV endpoint name. Empty when the hourly endpoint is not created. D-013"
+  default     = ""
+}
+
+variable "sagemaker_pipeline_name_tabular" {
+  type        = string
+  description = "Tabular SageMaker Pipeline name for retrain triggers. D-013"
+  default     = ""
+}
+
+variable "sagemaker_pipeline_name_cv" {
+  type        = string
+  description = "CV SageMaker Pipeline name for retrain triggers. D-013"
+  default     = ""
+}
+
 variable "tags" {
   type        = map(string)
   description = "Additional tags merged with the mandatory Environment, Project, and ManagedBy tags."

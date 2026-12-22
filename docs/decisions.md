@@ -145,3 +145,16 @@ aws ssm get-parameter \
 Call `/v1/*` with `-H "X-API-Key: $API_KEY"`. Do not write the plaintext key into Terraform outputs, git, or CI logs.
 
 **Consequences:** Idle `dev` stays on Standard SSM parameters and API Gateway throttling, none of which add a monthly fee. `dev` and `test` bound stolen unauthenticated traffic with the stage throttle and the account's 10-execution regional Lambda quota; `prod` also caps the query function at 5 reserved concurrent executions. ECS tasks read the same SSM parameter when `enable_live_compute` is true. Pull-request CI remains credential-free because unit tests set `PHOTONICS_API_KEY` and mock SSM.
+
+## D-013 — Dual-mode CV inference, drift monitor, and cost-safe SageMaker Pipelines
+
+**Status:** Accepted  
+**Date:** 2026-12-22
+
+**Context:** v0.5.0 needs SageMaker Pipelines for tabular yield anomaly detection and CV wafer-die defect classification, plus a `/v1/cv/predict` path. SageMaker endpoints, training jobs, and always-on inference instances bill hourly. The Lambda zip must stay lightweight: torch, scikit-learn, and scipy cannot enter core runtime dependencies. Idle `dev` must remain at $0.00/hr, and `terraform apply` in `dev` must succeed without a pre-trained model artifact in S3.
+
+**Decision:** Build pipeline definitions in `src/photonics_platform/ml/pipeline.py` for two workloads, each with Preprocess → Train → Evaluate → Conditional Model Registry. Register a model package in `photonics-{env}-defect-models` only when evaluation F1 (tabular) or accuracy (CV) meets the configured threshold. Run a pure-Python drift monitor (`drift.py`) that scores insertion-loss mean shift, z-score, defect-rate delta, and PSI, then returns `drift_detected` and `recommended_action` of `retrain` or `monitor`. Serve CV inference in two modes: `local` (default in `dev` and on Lambda) uses a deterministic linear classifier over die inspection features; `sagemaker` invokes `sagemaker-runtime` when `CV_INFERENCE_MODE=sagemaker` and `SAGEMAKER_ENDPOINT_NAME` is set. Retrain triggers (`retrain.py`) start a pipeline execution only when live compute is enabled and a pipeline name is configured; otherwise they return a dry-run plan. Expose `POST /v1/cv/predict`, `POST /v1/ml/drift-check`, and `POST /v1/ml/retrain` on the existing `v1` router so they inherit `X-API-Key` (`D-012`).
+
+In Terraform, create the $0/mo SageMaker execution role `photonics-{env}-sagemaker-exec`, model package group, pipeline definitions, and EventBridge rules. Default `enable_scheduled_retrain` to `false` in `dev`/`test` and `true` in `prod`, matching `D-007`. Gate `aws_sagemaker_model`, endpoint configuration, and endpoint with `enable_live_compute` **and** a non-empty `sagemaker_model_image_uri`. Pass `CV_INFERENCE_MODE=local` when live compute is false and `sagemaker` when it is true.
+
+**Consequences:** Idle `dev` creates no hourly ML resources. Local CV inference and drift checks add no SageMaker endpoint cost. Operators who want live SageMaker inference supply an image URI after a model exists. `/v1/*` stays authenticated. Pull-request CI remains credential-free because pipeline JSON, drift, local inference, and mocked SageMaker calls are unit-tested without AWS.

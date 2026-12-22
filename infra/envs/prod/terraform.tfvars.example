@@ -1,6 +1,8 @@
 environment         = "prod"
 project             = "photonics"
 aws_region          = "ca-central-1"
-enable_live_compute  = true
-enable_scheduled_etl = true
+enable_live_compute       = true
+enable_scheduled_etl      = true
+enable_scheduled_retrain  = true
+sagemaker_model_image_uri = ""
 # assume_role_arn   = "arn:aws:iam::ACCOUNT_ID:role/photonics-prod-terraform"

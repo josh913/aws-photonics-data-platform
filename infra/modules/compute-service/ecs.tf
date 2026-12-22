@@ -47,6 +47,12 @@ resource "aws_ecs_task_definition" "query_api" {
         { name = "ATHENA_OUTPUT_LOCATION", value = local.athena_output },
         { name = "CURATED_BUCKET", value = var.curated_bucket_name },
         { name = "API_KEY_SSM_PARAM", value = var.api_key_ssm_param_name },
+        { name = "ENABLE_LIVE_COMPUTE", value = var.enable_live_compute ? "true" : "false" },
+        { name = "CV_INFERENCE_MODE", value = var.cv_inference_mode },
+        { name = "SAGEMAKER_ENDPOINT_NAME", value = var.sagemaker_endpoint_name },
+        { name = "SAGEMAKER_PIPELINE_NAME_TABULAR", value = var.sagemaker_pipeline_name_tabular },
+        { name = "SAGEMAKER_PIPELINE_NAME_CV", value = var.sagemaker_pipeline_name_cv },
+        { name = "SAGEMAKER_PIPELINE_NAME", value = var.sagemaker_pipeline_name_cv },
       ]
       logConfiguration = {
         logDriver = "awslogs"

@@ -49,6 +49,7 @@ CI runs the same checks on pull requests and pushes to `main`. CI must succeed w
 - Never configure live AWS credentials in CI for this repository's default checks.
 - Keep `enable_live_compute = false` in `dev` and `test`. Only `prod` defaults to `true` (`D-002`).
 - Keep `enable_scheduled_etl = false` in `dev` and `test`. Only `prod` defaults to `true` (`D-007`).
+- Keep `enable_scheduled_retrain = false` in `dev` and `test`. Only `prod` defaults to `true` (`D-013`).
 - Keep the default AWS region `ca-central-1` unless a decision record changes it (`D-003`).
 - Use the naming prefix `photonics-{env}-*` and the mandatory tags `Environment`, `Project`, and `ManagedBy`.
 
