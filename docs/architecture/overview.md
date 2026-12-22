@@ -1,6 +1,6 @@
 # Architecture overview
 
-This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`). v0.3.0 adds the FastAPI query and access REST API on Lambda + HTTP API Gateway, plus a Docker image for ECS (`D-010`). v0.4.0 runs that image on auto-scaling, self-healing ECS Fargate behind an ALB when `enable_live_compute` is true (`D-011`).
+This document describes the target AWS Photonics Data & ML Platform. v0.2.0 implements the serverless data platform: synthetic optical-test ingest, S3 raw/curated/quarantine layout, Glue Catalog and ETL, and Athena. v0.2.1 adds a manual GitHub Actions Web UI path for Terraform deploys (`D-008`). v0.2.2 packages the Glue ETL library as a wheel, stores job artifacts in a dedicated bucket, and keeps Athena named queries compatible with injected `wafer_lot` projection (`D-009`). v0.3.0 adds the FastAPI query and access REST API on Lambda + HTTP API Gateway, plus a Docker image for ECS (`D-010`). v0.4.0 runs that image on auto-scaling, self-healing ECS Fargate behind an ALB when `enable_live_compute` is true (`D-011`). v0.4.1 adds API Gateway throttling, a Lambda reserved-concurrency ceiling, and SSM-backed `X-API-Key` authentication on `/v1/*` (`D-012`).
 
 Default region: `ca-central-1` (`D-003`).  
 Stack: Python, Terraform, and SQL (`D-004`).
@@ -60,7 +60,7 @@ flowchart TB
 
 1. **Data Source.** Optical test records include wafer lot, die X/Y, insertion loss (dB), return loss (dB), wavelength (nm), pass/fail, defect class, and a UTC `measured_at` timestamp. The v0.2.0 generator writes raw JSONL under `raw/optical_tests/ingest_date=.../wafer_lot=.../` (`D-005`).
 2. **Serverless Data Platform.** Raw, curated, artifacts, and Athena-results buckets; Glue Catalog with partition projection; a Python Shell ETL job that installs `photonics_platform` from a wheel on the artifacts bucket; and an Athena workgroup with a bytes-scanned cutoff. Named queries filter `wafer_lot` because that partition uses injected projection (`D-005`, `D-009`). Row-level quarantine and the >20% batch fail-fast rule live in the ETL library (`D-006`). Scheduled ETL is off in `dev`/`test` (`D-007`). These services are the ~$0 live path.
-3. **Query & Inference API.** FastAPI serves `/health`, `/v1/wafers`, yield, defect summary, and allowlisted Athena named queries (`D-010`). Wafer listing uses S3 prefixes under `curated/optical_tests/`. Lambda + HTTP API Gateway is the default live path; the Lambda zip is stored in `photonics-{env}-artifacts`. When `enable_live_compute` is true, the same container runs on ECS Fargate behind an internet-facing ALB, with two desired tasks, CPU and request-count scaling, Toronto business-hours schedules, a deployment circuit breaker, and `/health` replacement (`D-011`). Demo tasks use public subnets to avoid NAT Gateway cost; production hardening uses private subnets with NAT or VPC endpoints.
+3. **Query & Inference API.** FastAPI serves `/health`, `/v1/wafers`, yield, defect summary, and allowlisted Athena named queries (`D-010`). Wafer listing uses S3 prefixes under `curated/optical_tests/`. Lambda + HTTP API Gateway is the default live path; the Lambda zip is stored in `photonics-{env}-artifacts`. HTTP API Gateway throttles the `$default` stage, Lambda reserved concurrency caps fan-out, and `/v1/*` requires `X-API-Key` loaded from SSM Parameter Store (`D-012`). `/health` and `/docs` stay unauthenticated. When `enable_live_compute` is true, the same container runs on ECS Fargate behind an internet-facing ALB, with two desired tasks, CPU and request-count scaling, Toronto business-hours schedules, a deployment circuit breaker, and `/health` replacement (`D-011`). The ECS task role reads the same SSM API key. Demo tasks use public subnets to avoid NAT Gateway cost; production hardening uses private subnets with NAT or VPC endpoints.
 4. **ML & Computer Vision Pipeline.** SageMaker Pipelines cover tabular yield anomaly detection and CV defect classification, with evaluation, conditional registry, retrain triggers, and dual SageMaker / local inference modes.
 
 ## Terraform layout
@@ -68,7 +68,7 @@ flowchart TB
 ```
 infra/
   modules/data-lake/         # S3, Glue, Athena, scheduled ETL toggle (v0.2.0)
-  modules/query-api/         # Lambda, HTTP API Gateway, least-privilege IAM (v0.3.0)
+  modules/query-api/         # Lambda, HTTP API Gateway, throttling, SSM API key (v0.4.1)
   modules/compute-service/   # VPC, ALB, ECR, ECS Fargate, scaling, alarms (v0.4.0)
   modules/ml-pipeline/       # SageMaker pipeline and endpoints (v0.5.0)
   envs/dev|test|prod/        # Isolated roots calling all four modules

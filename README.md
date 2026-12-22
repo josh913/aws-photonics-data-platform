@@ -2,7 +2,7 @@
 
 Practice platform for photonic wafer and die optical-test data: ingest, catalog, query, serve, and train models on AWS with a Python + Terraform + SQL stack.
 
-This repository is at **v0.4.0**. It adds auto-scaling and self-healing ECS Fargate compute behind an ALB, gated by `enable_live_compute` (`D-011`). v0.3.0 added a FastAPI query and access REST API with allowlisted Athena named queries (`D-010`), packaged for Lambda + HTTP API Gateway (~$0 live in `dev`) and as a Docker image for ECS. v0.2.2 packaged the Glue Python Shell ETL library as a wheel, stored Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and added the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
+This repository is at **v0.4.1**. It hardens the public Query API against abuse and denial-of-wallet attacks with API Gateway throttling, a Lambda reserved-concurrency ceiling, and `X-API-Key` authentication backed by SSM Parameter Store (`D-012`). v0.4.0 added auto-scaling and self-healing ECS Fargate compute behind an ALB, gated by `enable_live_compute` (`D-011`). v0.3.0 added a FastAPI query and access REST API with allowlisted Athena named queries (`D-010`), packaged for Lambda + HTTP API Gateway (~$0 live in `dev`) and as a Docker image for ECS. v0.2.2 packaged the Glue Python Shell ETL library as a wheel, stored Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and added the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
 
 ## Architecture summary
 
@@ -76,26 +76,38 @@ Study the contract and routing rules in:
 
 ## Query API
 
-The FastAPI service lives in [`src/photonics_platform/api/`](src/photonics_platform/api/). OpenAPI docs are at `/docs`. Athena access uses allowlisted named templates only (`D-010`).
+The FastAPI service lives in [`src/photonics_platform/api/`](src/photonics_platform/api/). OpenAPI docs are at `/docs`. Athena access uses allowlisted named templates only (`D-010`). `/health` and `/docs` stay unauthenticated. Every `/v1/*` route requires `X-API-Key` (`D-012`).
 
 ```bash
+export PHOTONICS_API_KEY=local-dev-key
 uvicorn photonics_platform.api.app:app --reload --port 8000
+```
+
+After Terraform apply, retrieve the environment key from SSM Parameter Store (the value is not a Terraform output):
+
+```bash
+API_KEY=$(aws ssm get-parameter \
+  --name "/photonics/dev/query-api/api-key" \
+  --with-decryption \
+  --query Parameter.Value \
+  --output text)
+curl -H "X-API-Key: ${API_KEY}" "$(terraform -chdir=infra/envs/dev output -raw api_base_url)/v1/wafers"
 ```
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/health` | Status, version `0.4.0`, environment, Athena database, and workgroup |
+| `GET` | `/health` | Status, version `0.4.1`, environment, Athena database, and workgroup |
 | `GET` | `/v1/wafers` | Wafer lots discovered from curated S3 prefixes ($0 Athena scan) |
 | `GET` | `/v1/wafers/{lot_id}/yield` | Yield summary for a validated `lot_id` |
 | `GET` | `/v1/defects/summary?wafer_lot=LOT-001` | Defect-class breakdown |
 | `POST` | `/v1/queries/athena` | Named-query runner (`wafer_yield_by_lot`, `defect_summary`, `insertion_loss_outliers`) |
 
-`lot_id` and `wafer_lot` must match `^[A-Za-z0-9_-]{1,64}$` because `wafer_lot` partition projection is injected (`D-005`). The API rejects raw SQL strings.
+`lot_id` and `wafer_lot` must match `^[A-Za-z0-9_-]{1,64}$` because `wafer_lot` partition projection is injected (`D-005`). The API rejects raw SQL strings. Pass `-H "X-API-Key: ..."` on every `/v1/*` call.
 
 Build the Lambda zip with `python3 scripts/build_api_lambda.py`. The Docker image is the ECS packaging path:
 
 ```bash
-docker build -t photonics-query-api:0.4.0 .
+docker build -t photonics-query-api:0.4.1 .
 ```
 
 ## Live ECS compute
@@ -105,9 +117,12 @@ When `enable_live_compute = true`, `infra/modules/compute-service/` creates a de
 Push the query API image with [`.github/workflows/build-and-push-image.yml`](.github/workflows/build-and-push-image.yml) (`workflow_dispatch`, keyless OIDC via `AWS_DEPLOY_ROLE_ARN`). Then verify the ALB and self-healing replacement:
 
 ```bash
-python3 scripts/verify_self_healing.py --alb-dns "$(terraform -chdir=infra/envs/prod output -raw alb_dns_name)"
 python3 scripts/verify_self_healing.py \
   --alb-dns "$(terraform -chdir=infra/envs/prod output -raw alb_dns_name)" \
+  --api-key "${API_KEY}"
+python3 scripts/verify_self_healing.py \
+  --alb-dns "$(terraform -chdir=infra/envs/prod output -raw alb_dns_name)" \
+  --api-key "${API_KEY}" \
   --kill-one-task \
   --cluster "$(terraform -chdir=infra/envs/prod output -raw ecs_cluster_name)" \
   --service "$(terraform -chdir=infra/envs/prod output -raw ecs_service_name)"
@@ -173,4 +188,5 @@ The job assumes the deploy role in `ca-central-1`, builds the Glue Python Shell 
 | v0.2.2  | Glue wheel packaging, dedicated artifacts bucket, Athena partition filter |
 | v0.3.0  | FastAPI query and access REST API |
 | v0.4.0  | Auto-scaling and self-healing ECS compute, gated by `enable_live_compute` |
+| v0.4.1  | API security and denial-of-wallet hardening |
 | v0.5.0  | SageMaker Pipelines, CV inference API, interview walkthrough |

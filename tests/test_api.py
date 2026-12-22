@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from photonics_platform.api.app import create_app, get_query_client, get_settings
 from photonics_platform.api.athena_client import AthenaQueryClient
+from photonics_platform.api.auth import reset_api_key_cache
 from photonics_platform.api.lambda_handler import handler
 from photonics_platform.api.settings import ApiSettings
+
+TEST_API_KEY = "test-api-key"
+AUTH_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 
 class FakeQueryClient:
@@ -67,6 +72,14 @@ class FakeQueryClient:
         ]
 
 
+@pytest.fixture(autouse=True)
+def _configured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PHOTONICS_API_KEY", TEST_API_KEY)
+    monkeypatch.delenv("API_KEY_SSM_PARAM", raising=False)
+    monkeypatch.delenv("ALLOW_UNAUTHENTICATED_LOCAL", raising=False)
+    reset_api_key_cache()
+
+
 def _settings() -> ApiSettings:
     return ApiSettings(
         environment="dev",
@@ -78,24 +91,40 @@ def _settings() -> ApiSettings:
     )
 
 
-def _client(fake: FakeQueryClient | None = None) -> tuple[TestClient, FakeQueryClient]:
+def _client(
+    fake: FakeQueryClient | None = None,
+    *,
+    headers: dict[str, str] | None = None,
+) -> tuple[TestClient, FakeQueryClient]:
     fake = fake or FakeQueryClient()
     application = create_app()
     application.dependency_overrides[get_settings] = _settings
     application.dependency_overrides[get_query_client] = lambda: fake
-    return TestClient(application), fake
+    default_headers = AUTH_HEADERS if headers is None else headers
+    return TestClient(application, headers=default_headers), fake
 
 
 def test_health_returns_version_and_athena_targets() -> None:
-    client, _ = _client()
+    client, _ = _client(headers={})
     response = client.get("/health")
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["version"] == "0.4.0"
+    assert body["version"] == "0.4.1"
     assert body["environment"] == "dev"
     assert body["athena_database"] == "photonics_dev_catalog"
     assert body["athena_workgroup"] == "photonics-dev-athena"
+
+
+def test_docs_and_openapi_are_unauthenticated() -> None:
+    client, _ = _client(headers={})
+    docs = client.get("/docs")
+    openapi = client.get("/openapi.json")
+    assert docs.status_code == 200
+    assert openapi.status_code == 200
+    schema = openapi.json()
+    assert "APIKeyHeader" in schema["components"]["securitySchemes"]
+    assert schema["paths"]["/v1/wafers"]["get"]["security"] == [{"APIKeyHeader": []}]
 
 
 def test_list_wafers_returns_discovered_lots() -> None:
@@ -103,6 +132,63 @@ def test_list_wafers_returns_discovered_lots() -> None:
     response = client.get("/v1/wafers")
     assert response.status_code == 200
     assert response.json() == {"wafer_lots": ["LOT-001", "LOT-002"]}
+
+
+def test_missing_api_key_is_unauthorized() -> None:
+    client, _ = _client(headers={})
+    response = client.get("/v1/wafers")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid or missing API key"}
+
+
+def test_wrong_api_key_is_unauthorized() -> None:
+    client, _ = _client(headers={"X-API-Key": "wrong-key"})
+    response = client.get("/v1/wafers")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid or missing API key"}
+
+
+def test_valid_api_key_allows_v1_routes() -> None:
+    client, _ = _client()
+    response = client.get("/v1/wafers")
+    assert response.status_code == 200
+    assert response.json()["wafer_lots"] == ["LOT-001", "LOT-002"]
+
+
+def test_unconfigured_auth_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PHOTONICS_API_KEY", raising=False)
+    monkeypatch.delenv("API_KEY_SSM_PARAM", raising=False)
+    client, _ = _client(headers={})
+    response = client.get("/v1/wafers")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "API key is not configured"}
+
+
+def test_ssm_parameter_fetch_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PHOTONICS_API_KEY", raising=False)
+    monkeypatch.setenv("API_KEY_SSM_PARAM", "/photonics/dev/query-api/api-key")
+    reset_api_key_cache()
+
+    calls: list[dict[str, Any]] = []
+
+    class FakeSsm:
+        def get_parameter(self, **kwargs: Any) -> dict[str, Any]:
+            calls.append(kwargs)
+            return {"Parameter": {"Value": TEST_API_KEY}}
+
+    monkeypatch.setattr(
+        "photonics_platform.api.auth.boto3.client",
+        lambda service: FakeSsm() if service == "ssm" else None,
+    )
+
+    client, _ = _client()
+    first = client.get("/v1/wafers")
+    second = client.get("/v1/wafers")
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert calls == [
+        {"Name": "/photonics/dev/query-api/api-key", "WithDecryption": True},
+    ]
 
 
 def test_wafer_yield_returns_typed_summary() -> None:
@@ -217,7 +303,7 @@ def test_mangum_handler_health_smoke() -> None:
     }
     response = handler(event, None)
     assert response["statusCode"] == 200
-    assert "0.4.0" in response["body"]
+    assert "0.4.1" in response["body"]
 
 
 def test_athena_client_lists_lots_from_s3_prefixes() -> None:

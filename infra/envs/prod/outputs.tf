@@ -79,10 +79,12 @@ output "api_base_url" {
 output "query_api" {
   description = "Query API module outputs."
   value = {
-    api_base_url         = module.query_api.api_base_url
-    lambda_function_name = module.query_api.lambda_function_name
-    http_api_id          = module.query_api.http_api_id
-    tags                 = module.query_api.tags
+    api_base_url               = module.query_api.api_base_url
+    lambda_function_name       = module.query_api.lambda_function_name
+    http_api_id                = module.query_api.http_api_id
+    api_key_ssm_parameter_name = module.query_api.api_key_ssm_parameter_name
+    api_key_ssm_parameter_arn  = module.query_api.api_key_ssm_parameter_arn
+    tags                       = module.query_api.tags
   }
 }
 

@@ -46,6 +46,7 @@ resource "aws_ecs_task_definition" "query_api" {
         { name = "ATHENA_WORKGROUP", value = var.athena_workgroup },
         { name = "ATHENA_OUTPUT_LOCATION", value = local.athena_output },
         { name = "CURATED_BUCKET", value = var.curated_bucket_name },
+        { name = "API_KEY_SSM_PARAM", value = var.api_key_ssm_param_name },
       ]
       logConfiguration = {
         logDriver = "awslogs"

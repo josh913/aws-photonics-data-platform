@@ -22,6 +22,12 @@ resource "aws_apigatewayv2_stage" "default" {
   name        = "$default"
   auto_deploy = true
   tags        = local.tags
+
+  # D-012: stage throttling caps public request rate at $0 extra AWS cost.
+  default_route_settings {
+    throttling_rate_limit  = var.throttling_rate_limit
+    throttling_burst_limit = var.throttling_burst_limit
+  }
 }
 
 resource "aws_lambda_permission" "apigw" {

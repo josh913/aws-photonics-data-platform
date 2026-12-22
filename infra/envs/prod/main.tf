@@ -29,6 +29,8 @@ module "compute_service" {
   glue_database_name         = module.data_lake.glue_database_name
   glue_table_name            = module.data_lake.glue_table_name
   athena_workgroup           = module.data_lake.athena_workgroup
+  api_key_ssm_param_name     = module.query_api.api_key_ssm_parameter_name
+  api_key_ssm_param_arn      = module.query_api.api_key_ssm_parameter_arn
   tags                       = local.mandatory_tags
 }
 

@@ -122,3 +122,26 @@ Key platform decisions are recorded here with stable `D-` IDs. Code comments sho
 **Decision:** Gate every compute, network, ALB, ECR, ECS, autoscaling, and alarm resource in `infra/modules/compute-service/` with `count = var.enable_live_compute ? 1 : 0` (`D-002`). Keep the flag `false` in `dev` and `test` so idle `dev` stays at $0.00/hr, and `true` in `prod`. When the flag is true, run two Fargate tasks (`desired_count = 2`) on a dedicated VPC across two `ca-central-1` AZs, with an internet-facing ALB, `/health` target checks, Container Insights, and CloudWatch alarms for unhealthy hosts and target 5XX. Use a deployment circuit breaker with rollback. Scale reactively on CPU (target 60) and ALB requests per target (target 500) between 1 and 6 tasks, and scale on a schedule in `America/Toronto`: `min_capacity = 2` Monday–Friday at 07:30, then `min_capacity = 1` Monday–Friday at 19:00. For short demos, place tasks in public subnets with `assign_public_ip = true` and allow inbound port 8000 only from the ALB security group, which avoids a NAT Gateway. Production hardening moves tasks to private subnets and reaches ECR, CloudWatch Logs, Athena, Glue, and S3 through a NAT Gateway or VPC endpoints.
 
 **Consequences:** Accidental `dev` or `test` applies create zero hourly compute resources. Operators who flip `enable_live_compute` for a demo must push an image to `photonics-{env}-query-api` and tear the hourly stack down afterward. Self-healing is verified by stopping one ECS task and confirming the service restores desired count while `/health` stays available. Private-subnet networking is the production target and is not the default demo path.
+
+## D-012 — API throttling, Lambda concurrency ceiling, and SSM `X-API-Key` auth
+
+**Status:** Accepted  
+**Date:** 2026-12-22
+
+**Context:** The public Query API is reachable through HTTP API Gateway on Lambda and, when live compute is enabled, through an internet-facing ALB on ECS Fargate. Unauthenticated callers could drive Athena scans, Lambda invocations, and Fargate scale-out. Paid controls such as AWS WAF, usage plans with API keys billed as extra products, or Secrets Manager would raise idle cost above the $0 target for `dev`.
+
+**Decision:** Harden both public query paths at $0 extra AWS monthly cost (`D-012`). Set HTTP API Gateway `$default` stage `default_route_settings` to `throttling_rate_limit = 5` and `throttling_burst_limit = 10`. Cap Lambda with `reserved_concurrent_executions = 5`, and allow `null` to disable that cap if an environment needs it. Generate a 32-character URL-safe key with the `random` provider and store it as an SSM Parameter Store `SecureString` at `/photonics/{env}/query-api/api-key` on the Standard tier. Export only the parameter name and ARN. Grant `ssm:GetParameter` on that exact ARN, plus `kms:Decrypt` constrained to SSM, to the Lambda execution role and the ECS task role. FastAPI requires `X-API-Key` on every `/v1/*` route, compares keys with `hmac.compare_digest`, and leaves `/health`, `/docs`, and `/openapi.json` unauthenticated. The process loads `PHOTONICS_API_KEY` for local runs and tests, otherwise fetches and caches the SSM value named by `API_KEY_SSM_PARAM`. Missing or wrong keys return HTTP 401. If neither source is configured, `/v1/*` fails closed unless `ALLOW_UNAUTHENTICATED_LOCAL=true`.
+
+Operators retrieve the key after apply with:
+
+```bash
+aws ssm get-parameter \
+  --name "$(terraform -chdir=infra/envs/dev output -json query_api | jq -r .api_key_ssm_parameter_name)" \
+  --with-decryption \
+  --query Parameter.Value \
+  --output text
+```
+
+Call `/v1/*` with `-H "X-API-Key: $API_KEY"`. Do not write the plaintext key into Terraform outputs, git, or CI logs.
+
+**Consequences:** Idle `dev` stays on Standard SSM parameters, API Gateway throttling, and Lambda reserved concurrency, none of which add a monthly fee. Stolen unauthenticated traffic is bounded by the stage throttle and Lambda concurrency ceiling. ECS tasks read the same SSM parameter when `enable_live_compute` is true. Pull-request CI remains credential-free because unit tests set `PHOTONICS_API_KEY` and mock SSM.
