@@ -88,6 +88,9 @@ def _settings() -> ApiSettings:
         athena_workgroup="photonics-dev-athena",
         athena_output_location="s3://photonics-dev-athena-results/queries/",
         curated_bucket="photonics-dev-curated",
+        cv_inference_mode="local",
+        sagemaker_endpoint_name="",
+        enable_live_compute=False,
     )
 
 
@@ -110,7 +113,7 @@ def test_health_returns_version_and_athena_targets() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["version"] == "0.4.2"
+    assert body["version"] == "0.5.0"
     assert body["environment"] == "dev"
     assert body["athena_database"] == "photonics_dev_catalog"
     assert body["athena_workgroup"] == "photonics-dev-athena"
@@ -303,7 +306,7 @@ def test_mangum_handler_health_smoke() -> None:
     }
     response = handler(event, None)
     assert response["statusCode"] == 200
-    assert "0.4.2" in response["body"]
+    assert "0.5.0" in response["body"]
 
 
 def test_athena_client_lists_lots_from_s3_prefixes() -> None:
@@ -338,3 +341,112 @@ def test_athena_client_lists_lots_from_s3_prefixes() -> None:
 
     client = AthenaQueryClient(_settings(), s3_client=FakeS3())
     assert client.list_wafer_lots() == ["LOT-001"]
+
+
+CV_PAYLOAD = {
+    "wafer_lot": "LOT-001",
+    "die_x": 4,
+    "die_y": 5,
+    "insertion_loss_db": 1.1,
+    "return_loss_db": 48.0,
+    "contrast_score": 0.9,
+    "edge_gradient": 0.08,
+    "spot_density": 0.03,
+}
+
+
+def test_cv_predict_requires_api_key() -> None:
+    client, _ = _client(headers={})
+    response = client.post("/v1/cv/predict", json=CV_PAYLOAD)
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid or missing API key"}
+
+
+def test_cv_predict_returns_local_classification(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CV_INFERENCE_MODE", "local")
+    monkeypatch.delenv("SAGEMAKER_ENDPOINT_NAME", raising=False)
+    client, _ = _client()
+    response = client.post("/v1/cv/predict", json=CV_PAYLOAD)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["inference_mode"] == "local"
+    assert body["defect_class"] in {"none", "scratch", "particle", "edge_chip", "misalignment"}
+    assert "probabilities" in body
+    assert body["model_version"]
+
+
+def test_drift_check_requires_api_key() -> None:
+    client, _ = _client(headers={})
+    response = client.post(
+        "/v1/ml/drift-check",
+        json={
+            "batch": {"insertion_loss_mean": 1.2, "defect_rate": 0.05},
+            "baseline": {"insertion_loss_mean": 1.2, "defect_rate": 0.05},
+        },
+    )
+    assert response.status_code == 401
+
+
+def test_drift_check_returns_monitor_and_retrain_reports() -> None:
+    client, _ = _client()
+    stable = client.post(
+        "/v1/ml/drift-check",
+        json={
+            "batch": {
+                "insertion_loss_mean": 1.21,
+                "insertion_loss_std": 0.15,
+                "defect_rate": 0.05,
+            },
+            "baseline": {
+                "insertion_loss_mean": 1.20,
+                "insertion_loss_std": 0.15,
+                "defect_rate": 0.05,
+            },
+        },
+    )
+    drifted = client.post(
+        "/v1/ml/drift-check",
+        json={
+            "batch": {
+                "insertion_loss_mean": 2.10,
+                "insertion_loss_std": 0.30,
+                "defect_rate": 0.22,
+            },
+            "baseline": {
+                "insertion_loss_mean": 1.20,
+                "insertion_loss_std": 0.10,
+                "defect_rate": 0.04,
+            },
+        },
+    )
+    assert stable.status_code == 200
+    assert stable.json()["drift_detected"] is False
+    assert stable.json()["recommended_action"] == "monitor"
+    assert drifted.status_code == 200
+    assert drifted.json()["drift_detected"] is True
+    assert drifted.json()["recommended_action"] == "retrain"
+
+
+def test_retrain_requires_api_key() -> None:
+    client, _ = _client(headers={})
+    response = client.post(
+        "/v1/ml/retrain",
+        json={"workload": "cv", "reason": "manual", "dry_run": True},
+    )
+    assert response.status_code == 401
+
+
+def test_retrain_returns_dry_run_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENABLE_LIVE_COMPUTE", "false")
+    client, _ = _client()
+    response = client.post(
+        "/v1/ml/retrain",
+        json={"workload": "tabular", "reason": "manual interview check"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "dry_run"
+    assert body["dry_run"] is True
+    assert body["workload"] == "tabular"
+    assert body["execution_arn"] is None
+    assert body["pipeline_name"]

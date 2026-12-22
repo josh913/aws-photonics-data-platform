@@ -37,3 +37,37 @@ resource "aws_lambda_permission" "apigw" {
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.query.execution_arn}/*/*"
 }
+
+# D-013: EventBridge retrain rules invoke the same Lambda. Rules stay
+# DISABLED in dev/test so idle environments do not start pipeline executions.
+resource "aws_cloudwatch_event_target" "scheduled_retrain" {
+  count     = var.scheduled_retrain_rule_name != "" ? 1 : 0
+  rule      = var.scheduled_retrain_rule_name
+  target_id = "query-api-retrain"
+  arn       = aws_lambda_function.query_api.arn
+}
+
+resource "aws_cloudwatch_event_target" "curated_arrival" {
+  count     = var.curated_arrival_rule_name != "" ? 1 : 0
+  rule      = var.curated_arrival_rule_name
+  target_id = "query-api-retrain"
+  arn       = aws_lambda_function.query_api.arn
+}
+
+resource "aws_lambda_permission" "scheduled_retrain" {
+  count         = var.scheduled_retrain_rule_arn != "" ? 1 : 0
+  statement_id  = "AllowScheduledRetrainEvents"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.query_api.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = var.scheduled_retrain_rule_arn
+}
+
+resource "aws_lambda_permission" "curated_arrival" {
+  count         = var.curated_arrival_rule_arn != "" ? 1 : 0
+  statement_id  = "AllowCuratedArrivalEvents"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.query_api.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = var.curated_arrival_rule_arn
+}

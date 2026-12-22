@@ -91,11 +91,15 @@ output "query_api" {
 output "ml_pipeline" {
   description = "ML pipeline module outputs."
   value = {
-    pipeline_name          = module.ml_pipeline.pipeline_name
-    model_package_group    = module.ml_pipeline.model_package_group
-    inference_endpoint     = module.ml_pipeline.inference_endpoint
-    training_artifact_path = module.ml_pipeline.training_artifact_path
-    enable_live_compute    = module.ml_pipeline.enable_live_compute
-    tags                   = module.ml_pipeline.tags
+    pipeline_name            = module.ml_pipeline.pipeline_name
+    pipeline_name_tabular    = module.ml_pipeline.pipeline_name_tabular
+    pipeline_name_cv         = module.ml_pipeline.pipeline_name_cv
+    model_package_group      = module.ml_pipeline.model_package_group
+    inference_endpoint       = module.ml_pipeline.inference_endpoint
+    training_artifact_path   = module.ml_pipeline.training_artifact_path
+    cv_inference_mode        = module.ml_pipeline.cv_inference_mode
+    enable_live_compute      = module.ml_pipeline.enable_live_compute
+    enable_scheduled_retrain = module.ml_pipeline.enable_scheduled_retrain
+    tags                     = module.ml_pipeline.tags
   }
 }

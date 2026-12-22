@@ -2,11 +2,11 @@
 
 Practice platform for photonic wafer and die optical-test data: ingest, catalog, query, serve, and train models on AWS with a Python + Terraform + SQL stack.
 
-This repository is at **v0.4.2**. It defaults Lambda reserved concurrency to `null` in `dev` and `test` so accounts with AWS's 10-execution regional quota can apply, while `prod` still sets `reserved_concurrent_executions = 5` (`D-012`). v0.4.1 hardened the public Query API against abuse and denial-of-wallet attacks with API Gateway throttling, a Lambda reserved-concurrency ceiling, and `X-API-Key` authentication backed by SSM Parameter Store (`D-012`). v0.4.0 added auto-scaling and self-healing ECS Fargate compute behind an ALB, gated by `enable_live_compute` (`D-011`). v0.3.0 added a FastAPI query and access REST API with allowlisted Athena named queries (`D-010`), packaged for Lambda + HTTP API Gateway (~$0 live in `dev`) and as a Docker image for ECS. v0.2.2 packaged the Glue Python Shell ETL library as a wheel, stored Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and added the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
+This repository is at **v0.5.0**. It adds SageMaker Pipelines for tabular yield anomaly detection and CV wafer-die defect classification, dual-mode `/v1/cv/predict` inference, a drift monitor, and retrain triggers (`D-013`). Idle `dev` stays at $0.00/hr: local CV inference runs in pure Python, SageMaker endpoints stay gated, and scheduled retrain rules stay disabled. v0.4.2 defaults Lambda reserved concurrency to `null` in `dev` and `test` so accounts with AWS's 10-execution regional quota can apply, while `prod` still sets `reserved_concurrent_executions = 5` (`D-012`). v0.4.1 hardened the public Query API against abuse and denial-of-wallet attacks with API Gateway throttling, a Lambda reserved-concurrency ceiling, and `X-API-Key` authentication backed by SSM Parameter Store (`D-012`). v0.4.0 added auto-scaling and self-healing ECS Fargate compute behind an ALB, gated by `enable_live_compute` (`D-011`). v0.3.0 added a FastAPI query and access REST API with allowlisted Athena named queries (`D-010`), packaged for Lambda + HTTP API Gateway (~$0 live in `dev`) and as a Docker image for ECS. v0.2.2 packaged the Glue Python Shell ETL library as a wheel, stored Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and added the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
 
 ## Architecture summary
 
-The target system has four layers:
+The system has four layers:
 
 1. **Data Source** — synthetic photonic wafer/die optical tests (lot, die X/Y, insertion loss, return loss, wavelength, pass/fail, defect class), with a path for later fab or lab feeds.
 2. **Serverless Data Platform** — S3 raw and curated zones, Glue Catalog and ETL, and Athena for SQL over partitioned Parquet.
@@ -50,11 +50,11 @@ Live `dev` spend is intended to stay near $0 by using serverless services (S3, G
 | `test`      | `false`                       |
 | `prod`      | `true`                        |
 
-Keep `enable_live_compute = false` in `dev` and `test` unless you are running a short, intentional live demo and will tear the hourly resources back down. When the flag is `false`, the compute-service module creates zero hourly resources so idle `dev` stays at $0.00/hr (`D-011`).
+Keep `enable_live_compute = false` in `dev` and `test` unless you are running a short, intentional live demo and will tear the hourly resources back down. When the flag is `false`, the compute-service module creates zero hourly resources so idle `dev` stays at $0.00/hr (`D-011`). SageMaker endpoints are created only when live compute is on **and** `sagemaker_model_image_uri` is set, so `dev` apply succeeds without a pre-trained model artifact (`D-013`).
 
-Scheduled Glue ETL is gated separately by `enable_scheduled_etl` (`D-007`):
+Scheduled Glue ETL is gated separately by `enable_scheduled_etl` (`D-007`). Scheduled and S3-event retrain rules use `enable_scheduled_retrain` (`D-013`):
 
-| Environment | `enable_scheduled_etl` default |
+| Environment | `enable_scheduled_etl` / `enable_scheduled_retrain` default |
 |-------------|-------------------------------|
 | `dev`       | `false`                       |
 | `test`      | `false`                       |
@@ -96,18 +96,31 @@ curl -H "X-API-Key: ${API_KEY}" "$(terraform -chdir=infra/envs/dev output -raw a
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/health` | Status, version `0.4.2`, environment, Athena database, and workgroup |
+| `GET` | `/health` | Status, version `0.5.0`, environment, Athena database, and workgroup |
 | `GET` | `/v1/wafers` | Wafer lots discovered from curated S3 prefixes ($0 Athena scan) |
 | `GET` | `/v1/wafers/{lot_id}/yield` | Yield summary for a validated `lot_id` |
 | `GET` | `/v1/defects/summary?wafer_lot=LOT-001` | Defect-class breakdown |
 | `POST` | `/v1/queries/athena` | Named-query runner (`wafer_yield_by_lot`, `defect_summary`, `insertion_loss_outliers`) |
+| `POST` | `/v1/cv/predict` | CV wafer-die defect classification (`local` or `sagemaker`) |
+| `POST` | `/v1/ml/drift-check` | Drift report for a batch summary versus baseline stats |
+| `POST` | `/v1/ml/retrain` | Manual retrain trigger (`tabular` or `cv`; `dry_run` defaults to `true`) |
 
 `lot_id` and `wafer_lot` must match `^[A-Za-z0-9_-]{1,64}$` because `wafer_lot` partition projection is injected (`D-005`). The API rejects raw SQL strings. Pass `-H "X-API-Key: ..."` on every `/v1/*` call.
 
-Build the Lambda zip with `python3 scripts/build_api_lambda.py`. The Docker image is the ECS packaging path:
+Build the Lambda zip with `python3 scripts/build_api_lambda.py`. The zip stays lightweight: core runtime dependencies do not include torch, scikit-learn, or scipy. The Docker image is the ECS packaging path:
 
 ```bash
-docker build -t photonics-query-api:0.4.2 .
+docker build -t photonics-query-api:0.5.0 .
+```
+
+## ML pipelines and CV inference
+
+Pipeline definitions live in [`src/photonics_platform/ml/pipeline.py`](src/photonics_platform/ml/pipeline.py). Each workload runs Preprocess → Train → Evaluate → Conditional Model Registry. Local CV inference (`CV_INFERENCE_MODE=local`) is the `dev` default. SageMaker Runtime is used when `CV_INFERENCE_MODE=sagemaker` and `SAGEMAKER_ENDPOINT_NAME` is configured (`D-013`).
+
+```bash
+curl -H "X-API-Key: ${API_KEY}" -H "Content-Type: application/json" \
+  -d '{"wafer_lot":"LOT-001","die_x":3,"die_y":4,"insertion_loss_db":1.2,"return_loss_db":45.0,"contrast_score":0.82,"edge_gradient":0.11,"spot_density":0.04}' \
+  "$(terraform -chdir=infra/envs/dev output -raw api_base_url)/v1/cv/predict"
 ```
 
 ## Live ECS compute
@@ -190,4 +203,4 @@ The job assumes the deploy role in `ca-central-1`, builds the Glue Python Shell 
 | v0.4.0  | Auto-scaling and self-healing ECS compute, gated by `enable_live_compute` |
 | v0.4.1  | API security and denial-of-wallet hardening |
 | v0.4.2  | Default Lambda reserved concurrency to null in `dev`/`test` |
-| v0.5.0  | SageMaker Pipelines, CV inference API, interview walkthrough |
+| v0.5.0  | SageMaker Pipelines, CV inference API |
