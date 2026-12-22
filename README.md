@@ -1,1 +1,99 @@
-# aws-photonics-data-platform
+# AWS Photonics Data & ML Platform
+
+Practice platform for photonic wafer and die optical-test data: ingest, catalog, query, serve, and train models on AWS with a Python + Terraform + SQL stack.
+
+This repository is at **v0.1.0**. It contains the repo standards, architecture docs, multi-environment Terraform skeleton, Python package scaffold, and CI. No AWS resources are created by this revision.
+
+## Architecture summary
+
+The target system has four layers:
+
+1. **Data Source** — synthetic photonic wafer/die optical tests (lot, die X/Y, insertion loss, return loss, wavelength, pass/fail, defect class), with a path for later fab or lab feeds.
+2. **Serverless Data Platform** — S3 raw and curated zones, Glue Catalog and ETL, and Athena for SQL over partitioned Parquet.
+3. **Query & Inference API** — FastAPI packaged for Lambda + HTTP API Gateway (~$0 live) and for ECS Fargate behind an ALB when live compute is enabled.
+4. **ML & Computer Vision Pipeline** — SageMaker Pipelines for tabular yield anomaly detection and CV wafer-die defect classification, with registry, retrain triggers, and a `/v1/cv/predict` inference path.
+
+See [`docs/architecture/overview.md`](docs/architecture/overview.md) for the Mermaid diagram and the AWS Organizations multi-account upgrade path. Architecture decisions are logged in [`docs/decisions.md`](docs/decisions.md).
+
+## Multi-environment strategy
+
+Terraform is split into reusable modules and isolated environment roots:
+
+```
+infra/
+  modules/
+    data-lake/
+    compute-service/
+    ml-pipeline/
+  envs/
+    dev/
+    test/
+    prod/
+```
+
+- Default region is `ca-central-1` (`D-003`).
+- Resource names use the prefix `photonics-{env}-*`.
+- Every resource carries the tags `Environment`, `Project`, and `ManagedBy`.
+- Remote state keys are isolated per environment: `state/{env}/terraform.tfstate`.
+- The same layout upgrades to separate AWS Organizations accounts by setting an `assume_role` ARN per environment in `providers.tf` (`D-001`).
+
+`dev`, `test`, and `prod` each call all three modules. Copy `backend.hcl.example` to `backend.hcl` when you are ready to configure remote state. Do not commit `backend.hcl`, `*.tfvars` local overrides, AWS account IDs, or state files.
+
+## Cost guardrails
+
+Live `dev` spend is intended to stay near $0 by using serverless services (S3, Glue Catalog, Athena, Lambda, HTTP API Gateway, EventBridge). Hourly resources (ALB, ECS Fargate, NAT Gateway, SageMaker endpoints) are gated by `enable_live_compute` (`D-002`):
+
+| Environment | `enable_live_compute` default |
+|-------------|-------------------------------|
+| `dev`       | `false`                       |
+| `test`      | `false`                       |
+| `prod`      | `true`                        |
+
+Keep `enable_live_compute = false` in `dev` and `test` unless you are running a short, intentional live demo and will tear the hourly resources back down.
+
+## Local checks
+
+### Terraform
+
+Install Terraform 1.6+ and run format plus validate. These commands do not need AWS credentials and do not create resources:
+
+```bash
+terraform fmt -check -recursive infra
+
+for env in dev test prod; do
+  terraform -chdir="infra/envs/${env}" init -backend=false
+  terraform -chdir="infra/envs/${env}" validate
+done
+```
+
+Do not run `terraform apply` from a coding agent. Apply is an operator action after remote state and credentials are configured.
+
+### Python
+
+Python 3.11+ is required.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+ruff check .
+pytest
+```
+
+## CI
+
+GitHub Actions runs on pull requests and pushes to `main` with zero AWS credentials:
+
+- `terraform fmt -check -recursive infra`
+- `terraform init -backend=false` and `terraform validate` for `dev`, `test`, and `prod`
+- `ruff check` and `pytest`
+
+## Roadmap
+
+| Version | Focus |
+|---------|--------|
+| v0.1.0  | Repo foundation, multi-env Terraform skeleton, CI, architecture docs |
+| v0.2.0  | Serverless data platform (S3 + Glue + Athena) and synthetic wafer data |
+| v0.3.0  | FastAPI query and access REST API |
+| v0.4.0  | Auto-scaling and self-healing ECS compute, gated by `enable_live_compute` |
+| v0.5.0  | SageMaker Pipelines, CV inference API, interview walkthrough |

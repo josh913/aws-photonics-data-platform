@@ -1,0 +1,34 @@
+variable "environment" {
+  type        = string
+  description = "Deployment environment name."
+  default     = "prod"
+
+  validation {
+    condition     = var.environment == "prod"
+    error_message = "The prod root must use environment = \"prod\"."
+  }
+}
+
+variable "project" {
+  type        = string
+  description = "Project tag and naming token."
+  default     = "photonics"
+}
+
+variable "aws_region" {
+  type        = string
+  description = "AWS region for this environment. D-003"
+  default     = "ca-central-1"
+}
+
+variable "enable_live_compute" {
+  type        = bool
+  description = "Cost guardrail for hourly AWS resources. D-002"
+  default     = true
+}
+
+variable "assume_role_arn" {
+  type        = string
+  description = "Optional IAM role ARN for the AWS Organizations multi-account upgrade path (D-001). Leave unset for single-account use. Do not commit account IDs."
+  default     = null
+}
