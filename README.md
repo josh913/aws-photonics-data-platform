@@ -2,7 +2,7 @@
 
 Practice platform for photonic wafer and die optical-test data: ingest, catalog, query, serve, and train models on AWS with a Python + Terraform + SQL stack.
 
-This repository is at **v0.3.0**. It adds a FastAPI query and access REST API with allowlisted Athena named queries (`D-010`), packaged for Lambda + HTTP API Gateway (~$0 live in `dev`) and as a Docker image for v0.4.0 ECS. v0.2.2 packaged the Glue Python Shell ETL library as a wheel, stored Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and added the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
+This repository is at **v0.4.0**. It adds auto-scaling and self-healing ECS Fargate compute behind an ALB, gated by `enable_live_compute` (`D-011`). v0.3.0 added a FastAPI query and access REST API with allowlisted Athena named queries (`D-010`), packaged for Lambda + HTTP API Gateway (~$0 live in `dev`) and as a Docker image for ECS. v0.2.2 packaged the Glue Python Shell ETL library as a wheel, stored Glue scripts in a dedicated `photonics-{env}-artifacts` bucket, and added the injected `wafer_lot` filter to Athena named queries (`D-009`). v0.2.1 added a manual GitHub Actions Web UI workflow for Terraform plan, apply, and destroy using keyless AWS OIDC. v0.2.0 added the serverless data platform: a synthetic optical-test generator, schema contract and quarantine ETL, Athena query builders, and the `data-lake` Terraform module for S3, Glue, and Athena.
 
 ## Architecture summary
 
@@ -50,7 +50,7 @@ Live `dev` spend is intended to stay near $0 by using serverless services (S3, G
 | `test`      | `false`                       |
 | `prod`      | `true`                        |
 
-Keep `enable_live_compute = false` in `dev` and `test` unless you are running a short, intentional live demo and will tear the hourly resources back down.
+Keep `enable_live_compute = false` in `dev` and `test` unless you are running a short, intentional live demo and will tear the hourly resources back down. When the flag is `false`, the compute-service module creates zero hourly resources so idle `dev` stays at $0.00/hr (`D-011`).
 
 Scheduled Glue ETL is gated separately by `enable_scheduled_etl` (`D-007`):
 
@@ -84,7 +84,7 @@ uvicorn photonics_platform.api.app:app --reload --port 8000
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/health` | Status, version `0.3.0`, environment, Athena database, and workgroup |
+| `GET` | `/health` | Status, version `0.4.0`, environment, Athena database, and workgroup |
 | `GET` | `/v1/wafers` | Wafer lots discovered from curated S3 prefixes ($0 Athena scan) |
 | `GET` | `/v1/wafers/{lot_id}/yield` | Yield summary for a validated `lot_id` |
 | `GET` | `/v1/defects/summary?wafer_lot=LOT-001` | Defect-class breakdown |
@@ -92,10 +92,25 @@ uvicorn photonics_platform.api.app:app --reload --port 8000
 
 `lot_id` and `wafer_lot` must match `^[A-Za-z0-9_-]{1,64}$` because `wafer_lot` partition projection is injected (`D-005`). The API rejects raw SQL strings.
 
-Build the Lambda zip with `python3 scripts/build_api_lambda.py`. The Docker image is the v0.4.0 ECS packaging path:
+Build the Lambda zip with `python3 scripts/build_api_lambda.py`. The Docker image is the ECS packaging path:
 
 ```bash
-docker build -t photonics-query-api:0.3.0 .
+docker build -t photonics-query-api:0.4.0 .
+```
+
+## Live ECS compute
+
+When `enable_live_compute = true`, `infra/modules/compute-service/` creates a dedicated VPC, internet-facing ALB, ECR repository `photonics-{env}-query-api`, and an ECS Fargate service with two tasks, CPU and request-count target tracking, Toronto business-hours schedules, a deployment circuit breaker, and CloudWatch alarms (`D-011`). Demo networking uses public subnets and `assign_public_ip = true` so a short run does not pay for a NAT Gateway. Production hardening moves tasks to private subnets with NAT or VPC endpoints.
+
+Push the query API image with [`.github/workflows/build-and-push-image.yml`](.github/workflows/build-and-push-image.yml) (`workflow_dispatch`, keyless OIDC via `AWS_DEPLOY_ROLE_ARN`). Then verify the ALB and self-healing replacement:
+
+```bash
+python3 scripts/verify_self_healing.py --alb-dns "$(terraform -chdir=infra/envs/prod output -raw alb_dns_name)"
+python3 scripts/verify_self_healing.py \
+  --alb-dns "$(terraform -chdir=infra/envs/prod output -raw alb_dns_name)" \
+  --kill-one-task \
+  --cluster "$(terraform -chdir=infra/envs/prod output -raw ecs_cluster_name)" \
+  --service "$(terraform -chdir=infra/envs/prod output -raw ecs_service_name)"
 ```
 
 ## Local checks
