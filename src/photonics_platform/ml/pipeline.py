@@ -72,7 +72,6 @@ def build_pipeline_definition(
         else (0.70 if workload == TABULAR_WORKLOAD else 0.75)
     )
     metric_name = "f1" if workload == TABULAR_WORKLOAD else "accuracy"
-    name = pipeline_name(environment, workload)
     prefix = f"ml/{workload}"
     input_uri = (
         f"s3://{curated}/curated/optical_tests/"
@@ -90,7 +89,7 @@ def build_pipeline_definition(
             "PhotonicsWorkload": workload,
             "PhotonicsEnvironment": environment,
             "PhotonicsRegion": region,
-            "PhotonicsFeatures": features,
+            "PhotonicsFeatures": ",".join(features),
             "PhotonicsDecision": "D-013",
         },
         "Parameters": [
@@ -157,7 +156,6 @@ def build_pipeline_definition(
                 workload=workload,
             ),
         ],
-        "PipelineName": name,
     }
     return definition
 
@@ -318,7 +316,8 @@ def _evaluation_step(
         }
     )
     arguments["ProcessingOutputConfig"]["Outputs"][0]["OutputName"] = "evaluation"
-    arguments["PropertyFiles"] = [
+    # D-013: PropertyFiles is a Processing step field, not a CreateProcessingJob argument.
+    step["PropertyFiles"] = [
         {
             "PropertyFileName": "EvaluationReport",
             "OutputName": "evaluation",

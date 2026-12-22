@@ -1,5 +1,5 @@
 # Production image for the FastAPI query service (D-010).
-# v0.5.1 ECS Fargate reuses this container; Lambda uses the zip package.
+# v0.5.2 ECS Fargate reuses this container; Lambda uses the zip package.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

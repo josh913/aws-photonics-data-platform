@@ -151,14 +151,15 @@ locals {
               }
             ]
           }
-          PropertyFiles = [
-            {
-              PropertyFileName = "EvaluationReport"
-              OutputName       = "evaluation"
-              FilePath         = "evaluation.json"
-            }
-          ]
         }
+        # D-013: PropertyFiles is a Processing step field, not a CreateProcessingJob argument.
+        PropertyFiles = [
+          {
+            PropertyFileName = "EvaluationReport"
+            OutputName       = "evaluation"
+            FilePath         = "evaluation.json"
+          }
+        ]
       },
       {
         Name      = "ConditionalRegister"
@@ -354,14 +355,15 @@ locals {
               }
             ]
           }
-          PropertyFiles = [
-            {
-              PropertyFileName = "EvaluationReport"
-              OutputName       = "evaluation"
-              FilePath         = "evaluation.json"
-            }
-          ]
         }
+        # D-013: PropertyFiles is a Processing step field, not a CreateProcessingJob argument.
+        PropertyFiles = [
+          {
+            PropertyFileName = "EvaluationReport"
+            OutputName       = "evaluation"
+            FilePath         = "evaluation.json"
+          }
+        ]
       },
       {
         Name      = "ConditionalRegister"
