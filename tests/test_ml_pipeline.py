@@ -46,15 +46,28 @@ def test_pipeline_definition_has_four_stages_and_condition(workload: str) -> Non
     json.dumps(parsed)
 
 
+@pytest.mark.parametrize("workload", ["tabular", "cv"])
+def test_evaluate_property_files_are_on_the_step(workload: str) -> None:
+    definition = build_pipeline_definition(workload, environment="dev")
+    evaluate = next(step for step in definition["Steps"] if step["Name"] == "Evaluate")
+    assert "PropertyFiles" in evaluate
+    assert "PropertyFiles" not in evaluate["Arguments"]
+    assert evaluate["PropertyFiles"] == [
+        {
+            "PropertyFileName": "EvaluationReport",
+            "OutputName": "evaluation",
+            "FilePath": "evaluation.json",
+        }
+    ]
+    json_get = definition["Steps"][3]["Arguments"]["Conditions"][0]["LeftValue"]["Std:JsonGet"]
+    assert json_get["PropertyFile"]["Get"] == "Steps.Evaluate.PropertyFiles.EvaluationReport"
+    assert definition["Steps"][3]["Arguments"]["Conditions"][0]["Type"] == "GreaterThanOrEqualTo"
+
+
 def test_tabular_pipeline_uses_optical_features() -> None:
     definition = build_pipeline_definition("tabular")
     features = definition["Metadata"]["PhotonicsFeatures"]
-    assert features == [
-        "insertion_loss_db",
-        "return_loss_db",
-        "wavelength_nm",
-        "lot_yield",
-    ]
+    assert features == "insertion_loss_db,return_loss_db,wavelength_nm,lot_yield"
     hyper = definition["Steps"][1]["Arguments"]["HyperParameters"]
     assert "insertion_loss_db" in hyper["features"]
     path = definition["Steps"][3]["Arguments"]["Conditions"][0]["LeftValue"]["Std:JsonGet"]["Path"]
@@ -63,7 +76,7 @@ def test_tabular_pipeline_uses_optical_features() -> None:
 
 def test_cv_pipeline_uses_defect_classes_and_accuracy_gate() -> None:
     definition = build_pipeline_definition("cv")
-    assert definition["Metadata"]["PhotonicsFeatures"] == list(DEFECT_CLASSES)
+    assert definition["Metadata"]["PhotonicsFeatures"] == ",".join(DEFECT_CLASSES)
     hyper = definition["Steps"][1]["Arguments"]["HyperParameters"]
     assert hyper["classes"] == "none,scratch,particle,edge_chip,misalignment"
     path = definition["Steps"][3]["Arguments"]["Conditions"][0]["LeftValue"]["Std:JsonGet"]["Path"]
